@@ -1,6 +1,7 @@
 """Run JVM architecture evidence collection without writing into the project."""
 
 import argparse
+import platform
 from collections import Counter
 from importlib import import_module
 import json
@@ -16,6 +17,7 @@ import source_tools
 from findings import bytecode_graph, consolidate, fingerprint
 from project import SKIP, class_roots, contained, discover, git_scope, paths_under, stage_sources
 from tooling import hash_file, java_version, jdk_java
+from preflight import jdk_candidates, smoke
 
 HERE = Path(__file__).resolve().parent
 ENGINES = ("archunit", "konsist", "detekt", "pmd", "jqassistant")
@@ -308,7 +310,7 @@ def analyze(args, root, cache, baseline):
 def parser():
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("project", type=Path)
-    common.add_argument("--cache", type=Path, default=Path.home() / ".cache/jvm-deslop-please")
+    common.add_argument("--cache", type=Path, default=HERE.parent / ".tools")
     common.add_argument("--java-home", type=Path)
     common.add_argument("--timeout", type=int, default=180)
     common.add_argument("--offline", action="store_true")
@@ -345,6 +347,9 @@ def doctor(args, root, cache):
     languages = sorted({"Java" if path.suffix == ".java" else "Kotlin" for path in sources})
     roots = class_roots(root, modules, ())
     result = {"project": inventory, "languages": languages, "java": runtime, "versions": versions,
+              "os": platform.system(), "python": platform.python_version(),
+              "selected_java": str(java) if java else None, "tool_directory": str(cache),
+              "jdk_candidates": jdk_candidates(java),
               "compiled_roots": [path.relative_to(root).as_posix() for path in roots],
               "maven_on_path": bool(shutil.which("mvn")), "gradle_on_path": bool(shutil.which("gradle"))}
     if args.command == "doctor":
@@ -361,8 +366,11 @@ def doctor(args, root, cache):
         adapter = backend(name)
         try:
             prefix = [name] if adapter is source_tools else []
-            _, hit = adapter.provision(*prefix, cache, java, args.timeout, args.offline)
-            tools.append({"engine": name, "status": "ready", "dependency_cache_hit": hit})
+            tool, hit = adapter.provision(*prefix, cache, java, args.timeout, args.offline)
+            checked = smoke(name, adapter, tool, java, cache, args.timeout)
+            tools.append({"engine": name, "version": versions[name], "status": "ready",
+                          "dependency_cache_hit": hit, "smoke_test": checked,
+                          "compatibility": "passed on synthetic inputs"})
         except SAFE_FAILURES as error:
             tools.append({"engine": name, "status": "failed", "reason": failure(error)})
     result["tools"] = tools
