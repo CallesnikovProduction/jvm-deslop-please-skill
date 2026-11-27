@@ -1,4 +1,4 @@
-![[D:\GitHub\jvm-deslop-please-skill\assets\jvm-deslope-logo.png]]
+![[assets\jvm-deslope-logo.png]]
 
 # JVM Deslop Please
 
