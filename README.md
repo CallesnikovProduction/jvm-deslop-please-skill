@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/jvm-deslope-logo.png" width="150" alt="jvm-deslope-logo">
+  <img src="assets/jvm-deslope-logo.png" width="100%" alt="jvm-deslope-logo">
 </p>
 
 <h1 align="center">JVM Deslop Please</h1>
