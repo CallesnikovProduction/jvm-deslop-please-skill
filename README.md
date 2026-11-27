@@ -1,3 +1,5 @@
+![[D:\GitHub\jvm-deslop-please-skill\assets\jvm-deslope-logo.png]]
+
 # JVM Deslop Please
 
 A Codex skill for auditing and refactoring Java and Kotlin architecture. Use it to trace dependency cycles, verify package boundaries, and decide whether a proposed abstraction hides a real implementation decision. During refactoring, Codex checks the application's existing behavior against a baseline.
