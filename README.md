@@ -1,8 +1,12 @@
-![[assets\jvm-deslope-logo.png]]
+<p align="center">
+  <img src="assets/jvm-deslope-logo.png" width="150" alt="jvm-deslope-logo">
+</p>
 
-# JVM Deslop Please
+<h1 align="center">JVM Deslop Please</h1>
 
-A Codex skill for auditing and refactoring Java and Kotlin architecture. Use it to trace dependency cycles, verify package boundaries, and decide whether a proposed abstraction hides a real implementation decision. During refactoring, Codex checks the application's existing behavior against a baseline.
+<p align="center">
+  A Codex skill for auditing and refactoring Java and Kotlin architecture. Use it to trace dependency cycles, verify package boundaries, and decide whether a proposed abstraction hides a real implementation decision. During refactoring, Codex checks the application's existing behavior against a baseline.
+</p>
 
 ## Install
 
