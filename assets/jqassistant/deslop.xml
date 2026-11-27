@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<jqassistant-rules xmlns="http://schema.jqassistant.org/rule/v2.9">
+    <group id="default">
+        <includeConcept refId="deslop:Types"/>
+        <includeConcept refId="deslop:Dependencies"/>
+        <includeConcept refId="deslop:CrossTypeMemberAccess"/>
+    </group>
+    <concept id="deslop:Types">
+        <description>Coverage of Java class files scanned by jQAssistant 2.9.1.</description>
+        <cypher><![CDATA[
+            MATCH (t:Java:Type)
+            WHERE t.valid IS NOT NULL
+            WITH t.fqn AS class, collect(t.valid) AS validity
+            RETURN class, all(valid IN validity WHERE valid) AS valid, size(validity) AS copies
+            ORDER BY class
+        ]]></cypher>
+    </concept>
+    <concept id="deslop:Dependencies">
+        <description>Direct type dependencies between scanned classes.</description>
+        <cypher><![CDATA[
+            MATCH (origin:Java:Type {valid: true})-[:DEPENDS_ON]->(target:Java:Type)
+            WHERE origin.fqn <> target.fqn
+              AND EXISTS { MATCH (scanned:Java:Type {valid: true, fqn: target.fqn}) }
+            RETURN DISTINCT origin.fqn AS origin, target.fqn AS target
+            ORDER BY origin, target
+        ]]></cypher>
+        <verify><rowCount min="0"/></verify>
+    </concept>
+    <concept id="deslop:CrossTypeMemberAccess">
+        <description>Sample direct method calls and field accesses between scanned classes.</description>
+        <cypher><![CDATA[
+            MATCH (origin:Java:Type {valid: true})-[:DECLARES]->(caller:Java:Method)
+                  -[access:INVOKES|READS|WRITES]->(member)<-[:DECLARES]-(target:Java:Type)
+            WHERE origin.fqn <> target.fqn
+              AND EXISTS { MATCH (scanned:Java:Type {valid: true, fqn: target.fqn}) }
+            RETURN DISTINCT origin.fqn AS origin, caller.signature AS caller,
+                type(access) AS operation, target.fqn AS target,
+                member.signature AS member, coalesce(access.lineNumber, 0) AS line
+            ORDER BY origin, caller, operation, target, member, line
+            LIMIT 501
+        ]]></cypher>
+        <verify><rowCount min="0"/></verify>
+    </concept>
+</jqassistant-rules>

@@ -1,0 +1,18 @@
+complexity:
+  active: true
+  CognitiveComplexMethod:
+    active: true
+  CyclomaticComplexMethod:
+    active: true
+  ComplexCondition:
+    active: true
+  LargeClass:
+    active: true
+  LongMethod:
+    active: true
+  LongParameterList:
+    active: true
+  NestedBlockDepth:
+    active: true
+  TooManyFunctions:
+    active: true

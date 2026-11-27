@@ -1,0 +1,3 @@
+interface:
+  display_name: "JVM Deslop Please"
+  short_description: "Audit and refactor JVM architecture safely"

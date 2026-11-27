@@ -1,82 +1,59 @@
-# deslop-please
+# JVM Deslop Please
 
-[![slop](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fdeterministic-machines%2Fdeslop-please%2Fbadges%2Fslop.json)](https://github.com/deterministic-machines/deslop-please/actions/workflows/ci.yml?query=branch%3Amain)
-[![test](https://github.com/deterministic-machines/deslop-please/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/deterministic-machines/deslop-please/actions/workflows/ci.yml?query=branch%3Amain)
-[![crates.io](https://img.shields.io/crates/v/deslop-please.svg)](https://crates.io/crates/deslop-please)
+A Codex skill for auditing and refactoring Java and Kotlin architecture. Use it to trace dependency cycles, verify package boundaries, and decide whether a proposed abstraction hides a real implementation decision. During refactoring, Codex checks the application's existing behavior against a baseline.
 
-An opinionated linter to remove sloppy code. It follows [*A Philosophy of Software Design*](https://www.amazon.com/Philosophy-Software-Design-John-Ousterhout/dp/1732102201): 
-**deep** modules, **narrow** interfaces. 
+## Install
 
+You need Python 3.11+, a JDK 17+ for the analyzers, and Git for the clone and diff-scoped audits. The first analysis downloads the applicable tools from Maven Central and caches them outside your project. Maven and Gradle are needed for the corresponding native build and test steps.
 
-```bash
-cargo install deslop-please
-```
-
-For Python, TypeScript and JavaScript, see the [port](https://github.com/Bor4brn/deslop-please).
-
-Requires `rust-analyzer` (e.g., `rustup component add rust-analyzer`).
+On macOS or Linux, run:
 
 ```bash
-> deslop-please
-
-error[field-leak]: `RunQueue::items` is known outside `RunQueue`: 4 places in 2 modules
-  --> src/sched/policy.rs:7:1
-  = note: src/sched/policy.rs:7:1: `runqueue::sched::policy::admit`
-  = note: src/sched/policy.rs:12:1: `runqueue::sched::policy::next`
-  = note: src/sched/report.rs:4:1: `runqueue::sched::report::backlog`
-  = note: src/sched/report.rs:8:1: `runqueue::sched::report::drained`
-    runqueue::queue::ring::RunQueue
-      items ◀━┳━ 2  runqueue::sched::policy
-              ┗━ 2  runqueue::sched::report
-      also known outside: head
-      kept: limit
-
-deslop-please: 65535 errors, well done!
+skill_home="${CODEX_HOME:-$HOME/.codex}"
+mkdir -p "$skill_home/skills"
+git clone https://github.com/CallesnikovProduction/jvm-deslop-please-skill.git "$skill_home/skills/jvm-deslop-please"
 ```
 
-### It's not my fault 
+On Windows, run in PowerShell:
 
-Sure, let's just mute them:
-
-```bash
-deslop-please --update-allow .deslop-please.allow  
-deslop-please --allow .deslop-please.allow 
+```powershell
+$skillHome = if ($env:CODEX_HOME) { $env:CODEX_HOME } else { Join-Path $HOME '.codex' }
+$skills = Join-Path $skillHome 'skills'
+New-Item -ItemType Directory -Force -Path $skills | Out-Null
+git clone https://github.com/CallesnikovProduction/jvm-deslop-please-skill.git (Join-Path $skills 'jvm-deslop-please')
 ```
 
-### Add to your `AGENTS.md`
+Open Codex in the JVM project and invoke `$jvm-deslop-please audit`.
 
-```markdown
--  Run [`deslop-please`](https://github.com/deterministic-machines/deslop-please) to check for sloppy code structure.
--  Errors flagged by `deslop-please` must be fixed from first principles, don't do mechanical moves to hide them.
-    - `module-cycle` & `tangle`: what is the indented layer of abstraction? Which module should be at which layer?
-    - `field-leak` & `shallow-module`: Why we have these fields/functions at all? What are the patterns of use? Can they be hidden behind a narrow interface? Don't fix each leak one at a time, fix them holistically.
-    - Draw a diagram to help user understand the before and proposed after structure.
+## Use it in Codex
+
+| Prompt | What Codex does |
+| --- | --- |
+| `$jvm-deslop-please audit` | Inventories the project, audits its architecture without writing into it, and saves a JSON report outside the project. |
+| `$jvm-deslop-please refactor current Git diff` | Establishes a baseline, fixes supported findings within scope, and reruns the relevant checks. |
+| `$jvm-deslop-please guard the billing package boundary` | Adds a regression test for an agreed dependency rule. |
+| `$jvm-deslop-please verify against the saved baseline` | Compares new findings and native test results with the earlier run. |
+
+The skill selects from ArchUnit, Konsist, Detekt, PMD/CPD, and jQAssistant based on the inputs available. A bytecode edge can demonstrate a dependency. A complexity finding or an unused import still needs a look at the call sites and contracts. [Finding taxonomy](references/findings.md)
+
+## Run the CLI directly
+
+From the skill directory, substitute your project path and keep the reports outside that project:
+
+```text
+python scripts/jvm_deslop.py doctor /path/to/project
+python scripts/jvm_deslop.py analyze /path/to/project --output /tmp/jvm-baseline.json
+python scripts/jvm_deslop.py verify /path/to/project --baseline /tmp/jvm-baseline.json --output /tmp/jvm-current.json
 ```
 
-## Why they are sloppy 
+Use a writable absolute path in place of `/tmp` on Windows. The CLI analyzes existing compiled classes. Run the project's build first when you want fresh bytecode findings. For Android variants and custom JVM outputs, pass `--classes` with the selected class directories. [CLI options, tool versions, and coverage](references/tool-integrations.md)
 
-They are really just one single idea: **deep** modules, **narrow** interfaces.
+## Run the acceptance tests
 
-Deep modules hide the attention for you and your agents, so you only need to care about the narrow interface.
+`python -B tests/acceptance.py` builds isolated Java/Maven and Kotlin/Gradle fixtures. The suite uses all five analyzers and checks read-only audit behavior, offline replay, a refactor with unchanged public JVM signatures, and a guard that fails before the fix and passes afterward. If Gradle 9.4.1 is absent from PATH and the wrapper cache, pass its executable with `--gradle`. [Acceptance requirements](references/tool-integrations.md)
 
-### module-cycle
+The full suite ran on Windows with JDK 21. Linux coverage includes project detection. Android and multiplatform build variants have documented input selection and are outside the fixture matrix.
 
-![module-cycle: before, modules kinds and socket use each other, though listen, Stream::new and BACKLOG_MOST only form a chain; after, BACKLOG_MOST moves into kinds and only socket uses kinds](docs/module-cycle.svg)
+## Credits and license
 
-
-### tangle
-
-![tangle: before, Tasks in kernel and Timers in its child module timers know each other, with no module cycle; after, tick in kernel calls both and Timers no longer knows Tasks](docs/tangle.svg)
-
-### field-leak
-
-![field-leak: before, functions in sched push to, index and bump the items and head of RunQueue; after, they call push, pop and backlog, and only RunQueue works on its fields](docs/field-leak.svg)
-
-### shallow-module
-
-
-![shallow-module: before, app calls 9 of the 15 functions of store; after, it calls new, load and summary, and the rest are hidden behind them](docs/shallow-module.svg)
-
-## License
-
-MIT
+This project takes its architecture questions from [Deterministic Machines’ deslop-please](https://github.com/deterministic-machines/deslop-please). The JVM implementation uses Java and Kotlin analysis tools. [MIT license](LICENSE)
