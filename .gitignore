@@ -1,7 +1,7 @@
+.tools/
 __pycache__/
 *.py[cod]
 .gradle/
 .kotlin/
 build/
 target/
-.tools/

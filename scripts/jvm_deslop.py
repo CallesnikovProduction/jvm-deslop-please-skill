@@ -182,13 +182,26 @@ def compare(baseline, current):
     common = old.keys() & new.keys()
     resolved = sorted(key for key in old.keys() - new.keys() if observable(old[key], comparable))
     added = sorted(key for key in new.keys() - old.keys() if observable(new[key], comparable))
+    bytecode_tools = comparable & {"archunit", "jqassistant"} if same_scope else set()
+    if any("bytecode_edges" not in report.get("graph", {}) for report in (baseline, current)):
+        bytecode_tools = set()
+    def edges(report):
+        return {(row["origin"], row["target"]) for row in report.get("graph", {}).get("bytecode_edges", [])
+                if set(row["sources"]) & bytecode_tools}
+    before, after = edges(baseline), edges(current)
+    edge_delta = {"status": "comparable" if bytecode_tools else "unverified",
+                  "engines": sorted(bytecode_tools),
+                  "added": [list(edge) for edge in sorted(after - before)],
+                  "removed": [list(edge) for edge in sorted(before - after)],
+                  "remaining_count": len(before & after)}
     return {"new": added, "resolved": resolved, "remaining": sorted(common),
             "unverified": sorted((old.keys() | new.keys()) - common - set(resolved) - set(added)),
-            "comparable_engines": sorted(comparable) if same_scope else []}
+            "comparable_engines": sorted(comparable) if same_scope else [],
+            "dependency_edges": edge_delta}
 
 
 def analyze(args, root, cache, baseline):
-    inventory, sources, build_paths, modules = discover(root, args.source_root)
+    inventory, sources, build_paths, modules = discover(root, args.source_root, args.exclude)
     languages = sorted({"Java" if path.suffix == ".java" else "Kotlin" for path in sources})
     inventory["languages"] = languages
     configs = config_paths(args, root, inventory)
@@ -212,7 +225,7 @@ def analyze(args, root, cache, baseline):
     inventory["compiled_roots"] = [path.relative_to(root).as_posix() for path in roots]
     report = {"schema": 1, "mode": "VERIFY" if baseline is not None else "AUDIT",
               "project": inventory, "scope": {"focused": scope_limited, "paths": scopes,
-                        "analysis_context": "whole-project"},
+                        "analysis_context": "whole-project", "excluded_paths": inventory["excluded_paths"]},
               "tools": [], "limitations": ["Source sets, framework and JDK targets are inferred from local files.",
                                            "Bytecode analysis uses existing class outputs. Verify their freshness with the native build.",
                                            "Kotlin import declarations are syntax evidence. They can be unused.",
@@ -320,6 +333,8 @@ def parser():
     for name in ("doctor", "bootstrap", "analyze", "verify"):
         cmd = commands.add_parser(name, parents=[common])
         cmd.add_argument("--source-root", action="append", default=[])
+        cmd.add_argument("--exclude", action="append", default=[], metavar="PATH",
+                         help="Exclude a project-relative directory (e.g. retained source copies)")
         if name not in ("analyze", "verify"):
             continue
         cmd.add_argument("--output", type=Path)
@@ -340,7 +355,7 @@ def parser():
 
 
 def doctor(args, root, cache):
-    inventory, sources, _, modules = discover(root, args.source_root)
+    inventory, sources, _, modules = discover(root, args.source_root, args.exclude)
     java = jdk_java(args.java_home)
     runtime = java_version(java, cache, args.timeout) if java else None
     versions = {name: version(name, backend(name)) for name in ENGINES}
@@ -406,7 +421,12 @@ def main():
                        "tools": report["tools"], "findings": dict(Counter(x["category"] for x in report["findings"])),
                        "tests": report["tests"]}
             if baseline is not None:
-                summary["comparison"] = {key: len(value) for key, value in report["comparison"].items()}
+                summary["comparison"] = {key: len(value) for key, value in report["comparison"].items()
+                                         if key != "dependency_edges"}
+                delta = report["comparison"]["dependency_edges"]
+                summary["comparison"]["dependency_edges"] = {
+                    key: len(value) if key in {"added", "removed"} else value
+                    for key, value in delta.items()}
             status = 2 if any(row["status"] in {"failed", "partial", "unavailable"} for row in report["tools"]) else 0
             if summary["tests"]["status"] in {"failed", "missing", "all_skipped"}:
                 status = 3
@@ -419,3 +439,4 @@ def main():
 
 if __name__ == "__main__":
     sys.exit(main())
+

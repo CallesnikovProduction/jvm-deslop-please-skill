@@ -61,3 +61,4 @@ def smoke(engine, adapter, tool, java, cache, timeout):
         if result.get("incomplete"):
             raise RuntimeError("Analyzer preflight did not complete all smoke checks.")
     return "passed"
+

@@ -36,10 +36,12 @@ def contained(root, arg):
     return resolved
 
 
-def paths_under(root, excludes=SKIP):
+def paths_under(root, excludes=SKIP, excluded_paths=()):
     for directory, children, files in os.walk(root, followlinks=False):
         current = Path(directory)
         children[:] = sorted(n for n in children if n.casefold() not in excludes
+                             and not any((current / n) == path or (current / n).is_relative_to(path)
+                                         for path in excluded_paths)
                              and not (current / n).is_symlink() and not is_junction(current / n))
         for name in sorted(files):
             path = current / name
@@ -69,7 +71,12 @@ def non_jvm_set(name):
     return re.match(r"(?i)(ios|native|apple|macos|linux|mingw|watchos|tvos|js|wasm)", name)
 
 
-def discover(root, extra_sources=()):
+def discover(root, extra_sources=(), exclude=()):
+    # Root-only conventions avoid hiding legitimate packages named e.g. backup.
+    ignored = {contained(root, value) for value in
+               (".tools", ".cache", ".runtime", ".worktrees", "retained", "source-copies", "backups", *exclude)}
+    if root in ignored:
+        raise ValueError("Cannot exclude the entire project.")
     overrides = [contained(root, path) for path in extra_sources]
     for path in overrides:
         if not path.exists():
@@ -80,7 +87,7 @@ def discover(root, extra_sources=()):
     frameworks = set()
     targets = set()
     settings, config_hints = [], []
-    for path in paths_under(root):
+    for path in paths_under(root, excluded_paths=ignored):
         rel = path.relative_to(root)
         name = path.name
         if name in {"detekt.yml", "detekt.yaml", "pmd.xml", ".jqassistant.yml",
@@ -138,6 +145,7 @@ def discover(root, extra_sources=()):
         "test_sets": sorted({label for _, label, _ in counts if test_set(label)}),
         "production_files": len(production), "generated_sources_excluded": generated,
         "existing_config_hints": sorted(config_hints)[:40],
+        "excluded_paths": sorted(path.relative_to(root).as_posix() for path in ignored),
     }
     return inventory, sorted(production), sorted(build_paths), module_paths
 
@@ -184,3 +192,4 @@ def in_scope(path, scopes):
         return False
     value = PurePosixPath(path)
     return any(value == PurePosixPath(scope) or value.is_relative_to(PurePosixPath(scope)) for scope in scopes)
+

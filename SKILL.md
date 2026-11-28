@@ -1,6 +1,6 @@
 ---
 name: jvm-deslop-please
-description: Audit JVM architecture, refactor Java or Kotlin while preserving behavior, add targeted architecture regression tests, or verify earlier findings. Use for dependency cycles, boundary violations, leaky interfaces, needless abstractions, and evidence-based architecture cleanup in Maven, Gradle, Spring Boot, Ktor, Android, and Kotlin Multiplatform JVM projects.
+description: Audit JVM architecture, refactor Java/Kotlin components and package boundaries while preserving behavior, add targeted architecture regression tests, or verify earlier findings. Use for dependency cycles, boundary violations, leaky interfaces, needless abstractions, and evidence-based architecture cleanup in Maven, Gradle, Spring Boot, Ktor, Android, and Kotlin Multiplatform JVM projects.
 ---
 
 # JVM Deslop Please
@@ -12,9 +12,11 @@ Use evidence about ownership, callers and dependency direction to improve JVM ar
 ## Select the mode
 
 - **AUDIT** is the default, including design critiques and requests to review a module or a diff. Read the applicable project instructions, inspect Git status and identify build roots. Keep all writes outside the project. Report the observed dependency map, ranked findings and minimal proposed fixes.
-- **REFACTOR** requires a request to change code. Follow the baseline, change and verification workflow in [refactoring safety](references/refactoring-safety.md).
+- **REFACTOR** requires a request to change code. It permits justified L1 local, L2 component and L3 package changes within the authorized scope. L4 build-module or build-topology changes require explicit user authorization. Follow the baseline, change and verification workflow in [refactoring safety](references/refactoring-safety.md).
 - **GUARD** requires a request for architecture regression tests. Encode an agreed boundary in the existing test setup and demonstrate the test can fail. See [refactoring safety](references/refactoring-safety.md).
 - **VERIFY** compares a saved baseline with a new analysis and native check results. Reuse the scope, rule configuration and compiled variants. Check executable behavior before claiming preservation.
+
+For L3/L4, read [structural refactoring](references/structural-refactoring.md) before choosing or moving a boundary. AUDIT and VERIFY remain non-mutating; GUARD retains its test-only scope. Choose the smallest sufficient level, without escalating merely because a larger restructuring is possible.
 
 ## Collect evidence
 
@@ -36,6 +38,6 @@ Follow existing project conventions. Introduce or migrate an architectural style
 
 Keep a scoped refactor focused on its verified cause. Request approval if resolving it substantially expands the authorized edit scope. Method extraction, class splitting, indirection and package moves must improve semantic cohesion, ownership or comprehensibility. Reducing metrics or finding counts alone does not justify an edit.
 
-Stop automated architectural mutations when a meaningful behavioral baseline cannot be established. Continue in AUDIT unless the user explicitly authorizes an unverified refactor. Record missing verification and the resulting limits.
+Stop automated architectural mutations when a meaningful behavioral baseline cannot be established. Continue in AUDIT and record missing verification. The existing explicit unverified-refactor exception applies only to L1/L2; it does not bypass the L3/L4 baseline gate.
 
 Bytecode findings describe the compiled artifact. Mark freshness as stale or unverified when its provenance cannot be established, and rebuild after source changes before verifying a source-level fix. Pre-change compiled outputs cannot verify that fix.

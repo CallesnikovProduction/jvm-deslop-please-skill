@@ -203,3 +203,4 @@ def consolidate(raw, modules, scopes):
     for entry in merged.values():
         entry["evidence"] = [json.loads(value) for value in sorted(set(map(stable, entry["evidence"])))]
     return sorted(merged.values(), key=lambda x: (x["confidence"] != "deterministic", x["category"], x["id"]))
+

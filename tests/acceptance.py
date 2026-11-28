@@ -233,16 +233,21 @@ def main():
     parser.add_argument("--maven", default=shutil.which("mvn"))
     parser.add_argument("--gradle", default=gradle_command())
     parser.add_argument("--cache", type=lambda value: Path(value).resolve())
+    parser.add_argument("--structural-only", action="store_true")
     parser.add_argument("--work-parent", type=Path,
                         help="Use an existing ASCII-only directory on Windows for older Gradle test workers")
     options = parser.parse_args()
     javap = jdk_command("javap")
     git = shutil.which("git")
-    if not all((options.maven, options.gradle, javap, git)):
+    if not all((options.maven, javap, git)) or (not options.structural_only and not options.gradle):
         parser.error("Maven, Gradle 9.4.1, Git and a JDK with javap are required.")
     with tempfile.TemporaryDirectory(prefix="jvm-deslop-acceptance-", dir=options.work_parent) as directory:
         work = Path(directory)
-        verify_fixtures(work, options.cache or work / "cache", options.maven, options.gradle, javap, git)
+        cache = options.cache or work / "cache"
+        from structural_acceptance import verify_structural
+        verify_structural(work, cache, options.maven, javap, git, sys.modules[__name__])
+        if not options.structural_only:
+            verify_fixtures(work, cache, options.maven, options.gradle, javap, git)
 
 
 if __name__ == "__main__":

@@ -127,3 +127,4 @@ def pmd(tool, java, inputs, work, timeout, languages, ruleset, tokens):
                 findings.append(finding("cpd", f"{language}DuplicateTokens", "DUPLICATION", locations))
         coverage.append(f"{language} CPD at {tokens} tokens")
     return {"findings": findings, "coverage": coverage, "incomplete": incomplete}
+
