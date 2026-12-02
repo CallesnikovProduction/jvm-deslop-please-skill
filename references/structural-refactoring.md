@@ -1,12 +1,12 @@
 # Structural refactoring (L3/L4)
 
-Use this reference inside the existing REFACTOR baseline/change/VERIFY workflow, not as a separate verification gate. L1 changes expressions, methods and control flow; L2 changes class responsibilities/dependencies; L3 changes packages and class placement; L4 changes Maven/Gradle modules, build topology or inter-module dependencies. L4 requires explicit user authorization for that topology change. A broad cleanup request alone does not supply it.
+Use this reference inside the existing REFACTOR baseline/change/VERIFY workflow, not as a separate verification gate. L1 changes expressions, methods and control flow; L2 changes class responsibilities/dependencies; L3 changes packages and class placement; L4 changes Maven/Gradle modules, build topology or inter-module dependencies. L4 requires explicit user authorization for that topology change; natural-language authority in the original request persists within its agreed scope. A broad cleanup request alone does not supply it.
 
 ## Eligibility and baseline
 
 Name the concrete evidence: verified cycle, responsibility leakage, exposed implementation details, incorrect dependency direction, a misplaced component violating an established boundary, independently cohesive responsibilities, or unnecessary subsystem coupling. Trace representative incoming/outgoing edges and their owners. Reuse the analyzer graph and finding evidence, not another repository-wide scan.
 
-Prefer an existing package/component. Create a package only if existing locations cannot express the responsibility without another violation. File counts, naming symmetry and imitation of architectural styles are insufficient. Introduce an interface, factory, adapter, facade or service layer only for a demonstrated necessity. Retain the structure when the smallest viable correction does not require moving it.
+Prefer an adequate existing location; create, split, merge or remove boundaries when required by the sufficient target. Read [architecture engineering](architecture-engineering.md) for target and module decisions. File counts, naming symmetry and imitation of architectural styles are insufficient. Introduce an interface, factory, adapter, facade or service layer only for a demonstrated necessity. Retain the structure when the smallest viable correction does not require moving it.
 
 Before editing, inspect Git status and staged/unstaged diffs, identify authorized paths and preserve user work. Establish the meaningful native compile/test baseline required by refactoring safety, save analyzer JSON with scope/rules/variant and bytecode provenance, and record the intended dependency change and falsifying behavioral check. If the baseline fails or cannot be established, stop L3/L4 mutations and continue source-only AUDIT. If user changes block compilation, propose an isolated worktree representing the relevant inputs; never silently test HEAD as the user's current state.
 

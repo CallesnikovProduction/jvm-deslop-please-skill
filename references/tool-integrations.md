@@ -40,3 +40,7 @@ Inventory excludes root-level `.tools`, `.cache`, `.runtime`, `.worktrees`, `ret
 VERIFY adds `comparison.dependency_edges` to the existing JSON: sorted raw added/removed class edges and an unchanged count from comparable bytecode engines. A move changes class identities, so review its incoming/outgoing edges and the intended ownership change rather than equating removed edges with a fix. `unverified` means comparable evidence is unavailable, never an empty clean graph. Old reports without matching scope/exclusions require a new baseline. The comparison does not prove ABI preservation or runtime wiring; use the native checks from refactoring safety.
 
 The acceptance harness also supports `--structural-only` for scoped Java structural fixtures; the default run includes those fixtures and the existing five-analyzer Java/Kotlin matrix. Neither runs an agent against live application code. Agent decision scenarios require an isolated forward-test using the structural reference.
+
+## Agent decision evaluation
+
+Use `tests/architecture-decisions.json` for instruction-level evaluation: give an independent agent only each request and raw artifacts plus the skill. Review its chosen action, authority boundary, causal remedy and required evidence against the scenario contracts. Distinguish these reasoning checks from executed JVM fixtures; do not claim runtime coverage for decision-only cases. Use isolated workspaces for mutation evaluations.

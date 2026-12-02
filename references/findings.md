@@ -49,3 +49,5 @@ Record scope, tool versions, build results and coverage. Describe fields omitted
 
 
 These eight categories use agent review with concrete evidence and the same finding schema. The current CLI does not automatically detect them. Mark them as `judgment` until their proposed explanation has been checked.
+
+For module/ownership diagnosis and TODO classification, read [architecture engineering](architecture-engineering.md). Deferred-work markers are leads, not automatic findings; retain this schema and confidence semantics.

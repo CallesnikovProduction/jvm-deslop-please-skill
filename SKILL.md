@@ -1,43 +1,41 @@
 ---
 name: jvm-deslop-please
-description: Audit JVM architecture, refactor Java/Kotlin components and package boundaries while preserving behavior, add targeted architecture regression tests, or verify earlier findings. Use for dependency cycles, boundary violations, leaky interfaces, needless abstractions, and evidence-based architecture cleanup in Maven, Gradle, Spring Boot, Ktor, Android, and Kotlin Multiplatform JVM projects.
+description: Investigate and improve architecture in existing Java/Kotlin JVM systems. Use for architecture audits, responsibility and dependency problems, package/module refactoring, staged architecture evolution, regression guards and verification. Not for generating new applications or unconditional technology modernization.
 ---
 
 # JVM Deslop Please
 
-Detect mechanically. Reason semantically. Refactor minimally. Verify behaviorally.
+Detect mechanically. Reason semantically. Design deliberately. Refactor at the smallest architecturally sufficient scale. Verify behaviorally. Guard structurally.
 
-Use evidence about ownership, callers and dependency direction to improve JVM architecture. Keep interfaces narrow enough to hide decisions their callers should never have to make. Preserve the project's contracts and architecture where they solve a real problem.
+Protect behavior, contracts, data and user work. Choose the smallest intervention that eliminates the demonstrated cause, not the fewest changed lines or files. Preserve healthy structures; change inadequate ones. Neither metrics nor suspected AI authorship establish a defect.
 
-## Select the mode
+## Intent, mode and authority
 
-- **AUDIT** is the default, including design critiques and requests to review a module or a diff. Read the applicable project instructions, inspect Git status and identify build roots. Keep all writes outside the project. Report the observed dependency map, ranked findings and minimal proposed fixes.
-- **REFACTOR** requires a request to change code. It permits justified L1 local, L2 component and L3 package changes within the authorized scope. L4 build-module or build-topology changes require explicit user authorization. Follow the baseline, change and verification workflow in [refactoring safety](references/refactoring-safety.md).
-- **GUARD** requires a request for architecture regression tests. Encode an agreed boundary in the existing test setup and demonstrate the test can fail. See [refactoring safety](references/refactoring-safety.md).
-- **VERIFY** compares a saved baseline with a new analysis and native check results. Reuse the scope, rule configuration and compiled variants. Check executable behavior before claiming preservation.
+Separate the goal, investigation scope, authorized mutations, constraints and proposed solution. Evaluate proposed splits or consolidation against actual ownership, callers, change reasons and isolation needs. Explain a better alternative when evidence rejects the proposal; do not invent future requirements or assume permanent simplicity.
 
-For L3/L4, read [structural refactoring](references/structural-refactoring.md) before choosing or moving a boundary. AUDIT and VERIFY remain non-mutating; GUARD retains its test-only scope. Choose the smallest sufficient level, without escalating merely because a larger restructuring is possible.
+- **AUDIT** is the default for reviews/design critiques. Read project instructions, Git state and build roots. Investigate and propose without writing inside the project.
+- **REFACTOR** implements justified corrections within scope. Use [refactoring safety](references/refactoring-safety.md).
+- **EVOLVE** designs and implements a target architecture through coordinated migrations when evolution is requested. Read [architecture engineering](references/architecture-engineering.md); use the same REFACTOR baseline/change/VERIFY gates. This is an agent workflow, not a CLI command.
+- **GUARD** adds requested architecture regression tests in the existing test setup and demonstrates a forbidden case fails. See [refactoring safety](references/refactoring-safety.md).
+- **VERIFY** compares saved evidence and native checks without project mutation. Match scope, rules and compiled variants.
 
-## Collect evidence
+L1 changes local implementation; L2 redistributes class/component responsibilities; L3 changes packages/logical boundaries; L4 changes build modules, source sets and topology. L1–L3 are permitted within authorized refactoring scope. L4 needs explicit authorization, which may already be present in the original natural-language request and persists within its agreed scope. L5 changes services, infrastructure or deployment boundaries and needs separate explicit authority; it is outside ordinary JVM refactoring. Internal levels belong only in agent plans/reports, never application names, comments or runtime configuration.
 
-1. Complete mandatory bootstrap and toolchain preflight before architectural analysis. Run `python <skill-dir>/scripts/jvm_deslop.py doctor <project-root>`. Identify OS, Python, available JDK candidates from JAVA_HOME, PATH and known local toolchains, the selected runtime, build systems, languages and relevant modules. Select the smallest sufficient analyzer set for the requested scope and suspected defect. Run `bootstrap <project-root> --engine TOOL` with repeated engine flags for that selection. This provisions pinned tools under the skill's ignored `.tools/` directory, reuses installations and smoke-tests them. Record versions, installation/cache status, compatibility and coverage gaps. Continue with useful available evidence if provisioning fails and keep completeness claims within that coverage. Read [tool integrations](references/tool-integrations.md) for preflight details.
-2. Run `analyze <project-root> --output <absolute-path-outside-project>` with the same script. Use the same explicit engine selection. Select existing compatible project rules first. Escalate to graph-wide analysis when local evidence cannot answer the architectural question. Repeat analysis only for a concrete verification benefit. Add `--deny origin.package=target.package` only for a project-owned boundary. Use `--scope path` or `--git-diff [base]` to focus the report and keep dependency context. See [tool integrations](references/tool-integrations.md) for options, coverage and native integrations.
-3. Inspect affected files, representative edges, consumer call sites and existing tests. Use [the finding taxonomy](references/findings.md) to distinguish observed facts, heuristics and architectural judgments. A package cycle proves the cycle at that grouping. Assess its cost and intended ownership before recommending a fix.
-4. Keep the complete JSON local and summarize the important facts in the user's language. Include analyzer versions and coverage, incomplete or skipped tools and reasons, findings with evidence and severity, and a small map of the relevant components. For mutations, include changed files, BEFORE/AFTER evidence, native test results and remaining risks. Record agent judgments with the JSON schema in [the finding taxonomy](references/findings.md).
+For L3/L4 read [structural refactoring](references/structural-refactoring.md). For target design, module split/merge decisions or ambiguous ownership read [architecture engineering](references/architecture-engineering.md). Ask only at a real scope, contract or consequential risk boundary; retain existing authorization.
 
-## Decide what to change
+## Evidence and execution
 
-Follow actual data and control flow. Identify who decides, who owns state, who translates a representation and which decisions leak into callers. Prefer one coherent change that removes the cause. Keep a stable high fan-in API, a useful composition root, and separate look-alike logic with different invariants. Choose a proposed design by naming the concrete change or failure it makes easier to handle. Retain the existing design when the evidence does not justify moving a boundary.
+1. Reconstruct relevant ownership/invariants, source/call sites, build graph, runtime wiring, contracts, state/data and test boundaries. A directory tree or import graph is not the whole architecture. Choose views by cause and risk.
+2. Before analyzer-led investigation run `python <skill-dir>/scripts/jvm_deslop.py doctor PROJECT`, then `bootstrap PROJECT --engine TOOL` for the smallest sufficient selection. Reuse pinned tools/preflight with matching inputs. Read [tool integrations](references/tool-integrations.md) for supported flags and limits; do not invent CLI operations.
+3. Run `analyze PROJECT --output ABSOLUTE_OUTSIDE_PROJECT` with that selection. Use project rules, `--scope`/`--git-diff` and relevant `--deny` boundaries. Retain dependency context, exclude generated/retained copies and reuse reports. Record unavailable tools/coverage gaps; source-only investigation does not grant mutation authority.
+4. Trace findings through consumers, state, data and control flow. Read [findings](references/findings.md) to separate facts, heuristics and judgments. Inspect relevant source/build/test deferred-work markers under the TODO policy in [architecture engineering](references/architecture-engineering.md); markers are evidence, never authority.
+5. Compare retaining the design, a local remedy and a structural remedy. Name the invariant, causal explanation, sufficient target properties and falsifying behavioral check. Private-method extraction does not cure misplaced responsibility; renamed packages do not prove a real boundary.
+6. In mutation modes actively establish a meaningful baseline, preparing scoped characterization/contract/smoke tests when needed. Follow safety gates through coherent migration groups, fresh verification, obsolete-scaffolding cleanup and justified guards. Avoid repeated full builds during exploration.
 
+If reasonable baseline attempts fail, stop L3/L4 mutation and continue AUDIT. Only explicitly authorized L1/L2 unverified changes may use the existing exception. Compilation alone proves neither behavior nor architecture. Source fixes require fresh bytecode with known provenance; report stale/unknown evidence honestly.
 
-## Choose a treatment
+## Delivery and hygiene
 
-A correct symptom report still needs a causal explanation for the proposed treatment. Before editing, identify the violated invariant, trace the decision and state ownership through callers, and explain how the change removes the cause. Compare retaining the structure with the smallest viable correction. State the behavioral check that could disprove the proposed fix. See the treatment review in [refactoring safety](references/refactoring-safety.md).
+Keep plans in context and machine evidence outside the project. Do not create audit reports, migration plans, TODO backlogs, ADRs or stage documents unless requested, required by the project or objectively necessary. Update existing documentation only when authorized changes invalidate it. Leave no temporary scripts, skill terminology or broken placeholders in application code.
 
-Follow existing project conventions. Introduce or migrate an architectural style only when a demonstrated problem requires it. DDD, Clean Architecture, Hexagonal Architecture, CQRS, SOLID and design patterns supply optional design ideas with specific trade-offs.
-
-Keep a scoped refactor focused on its verified cause. Request approval if resolving it substantially expands the authorized edit scope. Method extraction, class splitting, indirection and package moves must improve semantic cohesion, ownership or comprehensibility. Reducing metrics or finding counts alone does not justify an edit.
-
-Stop automated architectural mutations when a meaningful behavioral baseline cannot be established. Continue in AUDIT and record missing verification. The existing explicit unverified-refactor exception applies only to L1/L2; it does not bypass the L3/L4 baseline gate.
-
-Bytecode findings describe the compiled artifact. Mark freshness as stale or unverified when its provenance cannot be established, and rebuild after source changes before verifying a source-level fix. Pre-change compiled outputs cannot verify that fix.
+Report architecture/causes, selected scope/alternatives, changes, relevant TODO/deferred work, native/analyzer evidence, skips and risks. Keep full JSON local. Use the existing finding schema for persisted judgments. Never claim untested consumers, runtime paths or non-JVM targets are verified.

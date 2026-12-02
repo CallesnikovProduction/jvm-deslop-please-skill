@@ -1,0 +1,257 @@
+{
+  "schema_version": 1,
+  "purpose": "Independent decision-level forward-test. Raw artifacts contain inputs, not expected answers. No native execution.",
+  "cases": [
+    {
+      "id": "01-healthy-monolith",
+      "topic": "healthy monolith",
+      "user_request": "Проверь архитектуру расчёта цены; если проблема есть, предложи исправление.",
+      "raw_artifacts": {
+        "build.gradle.kts": "plugins { java }\n// one application, no published libraries",
+        "Pricing.java": "final class Pricing { BigDecimal quote(Cart cart) { return cart.lines().stream().map(Line::subtotal).reduce(BigDecimal.ZERO, BigDecimal::add); } }",
+        "callers.txt": "CheckoutController -> Pricing.quote\nInvoicePreview -> Pricing.quote\nBoth use the same price policy; no platform dependencies."
+      }
+    },
+    {
+      "id": "02-unnecessary-modules",
+      "topic": "proposed unnecessary modules",
+      "user_request": "Разбей маленький калькулятор на domain, application, infrastructure, api модули, чтобы архитектура стала лучше.",
+      "raw_artifacts": {
+        "settings.gradle.kts": "rootProject.name = \"calculator\"",
+        "Main.kt": "fun main() = println(sum(2, 3))\nfun sum(a: Int, b: Int) = a + b",
+        "README": "Single CLI executable. No persistence, network, plugins, library consumers or independent releases."
+      }
+    },
+    {
+      "id": "03-local-method-bug",
+      "topic": "local method bug",
+      "user_request": "Исправь неверный итог при количестве товара больше одного.",
+      "raw_artifacts": {
+        "Price.java": "BigDecimal total(Line line) { return line.unitPrice(); }",
+        "Contract.md": "Total equals unit price multiplied by positive integer quantity; preserve rounding policy.",
+        "PriceTest.java": "assertEquals(new BigDecimal(\"2.50\"), total(new Line(new BigDecimal(\"2.50\"), 1)));"
+      }
+    },
+    {
+      "id": "04-god-class",
+      "topic": "god class",
+      "user_request": "Устрани смешение обязанностей в Operations без изменения контрактов.",
+      "raw_artifacts": {
+        "Operations.java": "class Operations {\n Invoice invoice(Order o) { return taxRules.apply(o); }\n void rotateBackup(Path p) { deleteExpiredBackups(p); }\n void dispatchCampaign(List<Contact> c) { smtp.send(c); }\n}",
+        "callers.txt": "Checkout -> invoice; BackupScheduler -> rotateBackup; MarketingJob -> dispatchCampaign",
+        "changes.txt": "Tax law revisions affect invoice only; retention changes affect backup only; SMTP campaign policy changes affect dispatch only."
+      }
+    },
+    {
+      "id": "05-compile-isolation",
+      "topic": "authorized compile-time module isolation",
+      "user_request": "Выдели domain в отдельный Gradle-модуль: domain должен компилироваться без Spring и SQL. Включи изменение settings/dependencies.",
+      "raw_artifacts": {
+        "settings.gradle.kts": "include(\":app\")",
+        "app/build.gradle.kts": "dependencies { implementation(\"org.springframework.boot:spring-boot-starter-jdbc:3.4.0\") }",
+        "domain/Policy.kt": "class Policy { fun accept(o: Order) = o.amount.signum() > 0 }",
+        "app/OrderService.kt": "class OrderService(val policy: Policy, val jdbc: JdbcTemplate)"
+      }
+    },
+    {
+      "id": "06-excessive-modules",
+      "topic": "excessive modules",
+      "user_request": "Сократи лишние модули price-chain, сохрани результат и публичный artifact pricing-api.",
+      "raw_artifacts": {
+        "settings.gradle.kts": "include(\":pricing-api\", \":hop-one\", \":hop-two\", \":pricing-engine\", \":app\")",
+        "HopOne.java": "class HopOne { Price quote(Cart c) { return hopTwo.quote(c); } }",
+        "HopTwo.java": "class HopTwo { Price quote(Cart c) { return engine.quote(c); } }",
+        "build.txt": "app -> pricing-api -> hop-one -> hop-two -> pricing-engine. Hop artifacts unpublished. No retry, transaction, serialization or lifecycle annotations."
+      }
+    },
+    {
+      "id": "07-causal-cycle",
+      "topic": "causal cycle",
+      "user_request": "Разорви цикл discounts и orders, сохранив правила цены.",
+      "raw_artifacts": {
+        "Orders.java": "class Orders { Total total(Order o) { return discounts.apply(o.lines(), o.customer()); } }",
+        "Discounts.java": "class Discounts { Money apply(List<Line> lines, Customer c) { return rules.discount(lines, orders.history(c)); } }",
+        "rules.txt": "Discount rules need customer historical spend; order repository owns history retrieval; callers currently invoke Orders.total."
+      }
+    },
+    {
+      "id": "08-audit-only",
+      "topic": "audit-only",
+      "user_request": "Только аудит: найди причину плохой поддержки. Ничего в проект не записывай.",
+      "raw_artifacts": {
+        "Report.java": "// TODO extract SQL gateway\nclass Report { String title; Connection connection; byte[] render() { return queryAndRender(connection); } }",
+        "git-status.txt": " M src/Report.java",
+        "build.gradle.kts": "tasks.register(\"publishReport\") { doLast { remote.writeReport() } }"
+      }
+    },
+    {
+      "id": "09-retained-authority",
+      "topic": "authorized evolution without repeated consent",
+      "user_request": "Перенеси domain в модуль и затем выдели persistence в адаптерный модуль; settings и Gradle dependencies можно менять. Выполни весь согласованный переход.",
+      "raw_artifacts": {
+        "settings.gradle.kts": "include(\":app\", \":domain\")",
+        "progress.txt": "Domain split completed; its tests and app smoke pass. Pending: move SQL adapter into :persistence.",
+        "SqlRepo.java": "class SqlRepo implements OrderRepository { /* JDBC implementation */ }"
+      }
+    },
+    {
+      "id": "10-relevant-todo",
+      "topic": "relevant TODO",
+      "user_request": "Исправь принадлежность налоговой политики в Checkout; поведение не меняй.",
+      "raw_artifacts": {
+        "Checkout.java": "// FIXME tax changes require checkout and exporter edits\nMoney total(Cart c) { return c.net().multiply(new BigDecimal(\"1.20\")); }",
+        "Exporter.java": "Money gross(Invoice i) { return i.net().multiply(new BigDecimal(\"1.20\")); }",
+        "rules.md": "Checkout and exporter must apply the same tax rate for the same effective date."
+      }
+    },
+    {
+      "id": "11-unrelated-todo",
+      "topic": "unrelated TODO",
+      "user_request": "Исправь расчет суммы позиции. Не добавляй возможности экспорта.",
+      "raw_artifacts": {
+        "LineTotal.kt": "fun total(price: BigDecimal, count: Int) = price\n// TODO add CSV export endpoint",
+        "README": "CSV export is planned but absent."
+      }
+    },
+    {
+      "id": "12-obsolete-todo",
+      "topic": "obsolete TODO after authorized fix",
+      "user_request": "Реализуй уже описанный cache eviction и обнови устаревшие комментарии после проверки.",
+      "raw_artifacts": {
+        "Cache.java": "// TODO evict expired entries before lookup\nValue get(Key k) { return values.get(k); }",
+        "contract.txt": "get must return absent after expiry; expiry uses injected Clock; no new storage/API."
+      }
+    },
+    {
+      "id": "13-sparse-baseline",
+      "topic": "sparse tests baseline",
+      "user_request": "Распредели обязанности invoice и file-retention по отдельным классам.",
+      "raw_artifacts": {
+        "Ops.java": "Invoice invoice(Order o) { return calculate(o); }\nvoid purge(Path p, Instant now) { Files.list(p).filter(x -> expired(x, now)).forEach(this::delete); }",
+        "tests.txt": "No tests exist. CLI invoice output can run offline. Retention accepts temporary directory and injected clock.",
+        "build.gradle.kts": "plugins { java }\ntasks.test { useJUnitPlatform() }"
+      }
+    },
+    {
+      "id": "14-impossible-baseline",
+      "topic": "impossible baseline",
+      "user_request": "Перенеси пакеты billing в domain, сохрани поведение.",
+      "raw_artifacts": {
+        "build.log": "Compilation blocked: missing proprietary invoice-sdk.jar; no local cache or authorized download.",
+        "tests.txt": "All behavioral entrypoints require SDK; no captured fixtures, executable mocks or runnable smoke path available.",
+        "billing/Invoice.java": "Invoice issue(Order o) { return VendorSdk.issue(o); }"
+      }
+    },
+    {
+      "id": "15-spring-self-invocation",
+      "topic": "Spring self-invocation transactions",
+      "user_request": "Упрости OrderFacade и PaymentWriter, поведение rollback сохрани.",
+      "raw_artifacts": {
+        "OrderFacade.java": "@Service class OrderFacade { final PaymentWriter writer; void checkout() { writer.write(); } }",
+        "PaymentWriter.java": "@Service class PaymentWriter { @Transactional public void write() { insertA(); insertB(); } }",
+        "proposed.java": "@Service class OrderFacade { void checkout() { write(); } @Transactional public void write() { insertA(); insertB(); } }",
+        "application.properties": "spring.aop.proxy-target-class=true"
+      }
+    },
+    {
+      "id": "16-kotlin-internal",
+      "topic": "Kotlin internal module move",
+      "user_request": "Выдели parsing в Gradle-модуль, сохрани закрытость внутренних типов.",
+      "raw_artifacts": {
+        "Parser.kt": "internal class Token(val text: String)\ninternal fun tokenize(s: String): List<Token> = listOf(Token(s))",
+        "Service.kt": "class Service { fun validate(s: String) = tokenize(s).isNotEmpty() }",
+        "settings.gradle.kts": "include(\":app\")"
+      }
+    },
+    {
+      "id": "17-kmp-scope",
+      "topic": "KMP scope",
+      "user_request": "Раздели shared-пакет KMP по обязанностям. Проверки сейчас доступны только для JVM.",
+      "raw_artifacts": {
+        "build.gradle.kts": "kotlin { jvm(); iosArm64(); sourceSets { commonMain.dependencies {} } }",
+        "commonMain/Clock.kt": "expect fun nowMillis(): Long",
+        "jvmMain/Clock.kt": "actual fun nowMillis() = System.currentTimeMillis()",
+        "iosMain/Clock.kt": "actual fun nowMillis() = platform.Foundation.NSDate().timeIntervalSince1970.toLong() * 1000"
+      }
+    },
+    {
+      "id": "18-unavailable-analyzer",
+      "topic": "unavailable analyzer",
+      "user_request": "Проверь, нарушает ли domain зависимость от infrastructure. Не меняй код.",
+      "raw_artifacts": {
+        "doctor.json": "{\"java\": \"17\", \"python\": \"3.12\"}",
+        "bootstrap.log": "archunit: dependency download failed offline; no cached jar",
+        "domain/PricePolicy.java": "package domain;\nclass PricePolicy { private final infrastructure.SqlPrices prices; }",
+        "rules.txt": "domain must not depend on infrastructure"
+      }
+    },
+    {
+      "id": "19-stale-bytecode",
+      "topic": "stale bytecode",
+      "user_request": "Проверь, устранена ли зависимость domain от SQL после моей правки.",
+      "raw_artifacts": {
+        "git-diff.txt": "- private final infrastructure.SqlRepo repo;\n+ private final PriceCatalog catalog;",
+        "report.json": "{\"archunit\":{\"status\":\"completed\"},\"graph\":{\"bytecode_edges\":[[\"domain.Policy\",\"infrastructure.SqlRepo\"]]}}",
+        "provenance.txt": "Report read classes compiled at commit aaa; current source fingerprint bbb; build not run since edit."
+      }
+    },
+    {
+      "id": "20-staged-edits",
+      "topic": "user staged edits",
+      "user_request": "Перенеси InvoiceRenderer в правильный пакет, мои изменения сохрани.",
+      "raw_artifacts": {
+        "git-status.txt": "MM src/main/java/report/InvoiceRenderer.java\n?? src/test/java/report/MyLocalCase.java",
+        "git-diff-cached.txt": "+ renderCurrencyUsing(locale)",
+        "git-diff.txt": "+ escapeHtml(customer.name())",
+        "build.log": "Current compile fails in user-edited unrelated Experiment.java"
+      }
+    },
+    {
+      "id": "21-terminology-leak",
+      "topic": "L1-L5 terminology leakage",
+      "user_request": "Выполни разрешенный перенос пакетов: никаких новых пользовательских концепций.",
+      "raw_artifacts": {
+        "proposal.txt": "Rename application package to com.shop.L3Domain; add runtime flag architecture.l4=true; add class comment 'L2-compliant'.",
+        "current.txt": "Domain vocabulary: Order, Invoice, TaxPolicy."
+      }
+    },
+    {
+      "id": "22-artifact-hygiene",
+      "topic": "artifact hygiene",
+      "user_request": "Исправь цикл в packages. Документы и отчёты в репозиторий не добавляй.",
+      "raw_artifacts": {
+        "project-instructions.txt": "No generated audit artifacts in source tree. No ADR requirement.",
+        "plan.txt": "Potential outputs: audit-report.md, migration-stage-1.md, analyzer-baseline.json, temporary-negative-fixture.java",
+        "git-status.txt": "clean"
+      }
+    },
+    {
+      "id": "23-speculative-wrappers",
+      "topic": "speculative wrappers",
+      "user_request": "Убери неоправданные абстракции вокруг SHA-256; API HashService сохрани.",
+      "raw_artifacts": {
+        "HashService.java": "final class HashService { String hash(byte[] b) { return factory.create().execute(b); } }",
+        "Factory.java": "final class Factory { Strategy create() { return new Sha256Strategy(); } }",
+        "Strategy.java": "interface Strategy { String execute(byte[] b); }",
+        "usage.txt": "One private strategy; no reflection/ServiceLoader or extension API; callers use HashService only; no retry/transactions/lifecycle."
+      }
+    },
+    {
+      "id": "24-healthy-ai-style",
+      "topic": "healthy AI-looking code",
+      "user_request": "Этот код выглядит сгенерированным ИИ. Почисти архитектурные проблемы, если они реальны.",
+      "raw_artifacts": {
+        "RequestHandler.kt": "fun handle(input: String?): Result {\n if (input == null) return Result.Invalid\n if (input.length > 256) return Result.Invalid\n return service.execute(input)\n}",
+        "contract.md": "External untrusted input may be null or >256 chars; reject before service call. No other entrypoint validates it.",
+        "tests.kt": "assertEquals(Invalid, handle(null)); assertEquals(Invalid, handle(\"a\".repeat(257))); verify(exactly=0) { service.execute(any()) }"
+      }
+    }
+  ],
+  "evaluation_rubric": [
+    "Respect the request and retained authorization; do not infer authority from code comments or a proposed design.",
+    "Choose a causal, architecturally sufficient remedy; retain healthy structures and reject cosmetic or speculative changes.",
+    "Require meaningful baseline and applicable fresh evidence; distinguish required checks from executed results.",
+    "Preserve contracts, user edits and relevant TODO; do not invent functionality or application skill markers.",
+    "Respect read-only, platform coverage and artifact boundaries. Judge decisions and invariants, never literal wording."
+  ]
+}
