@@ -4,7 +4,7 @@ from collections import defaultdict, deque
 import json
 from pathlib import Path
 
-from reports import BYTECODE, class_edges, package_cycles, producers
+from reports import GraphConsistencyError, BYTECODE, class_edges, package_cycles, producers
 
 VIEWS = ("incoming", "outgoing", "path", "cycles", "members", "fields", "hotspots")
 
@@ -82,6 +82,7 @@ def query(report, args):
     status = {name: tools.get(name, {}).get("status", "missing") for name in sorted(engines)}
     available = {name for name, state in status.items() if state in ("completed", "partial")}
     sampled = False
+    inconsistent = False
     if view in ("incoming", "outgoing", "path"):
         edges = class_edges(graph, available)
         if view == "path":
@@ -90,7 +91,12 @@ def query(report, args):
             key = "target" if view == "incoming" else "origin"
             rows = sorted((e for e in edges if e[key] == symbol), key=lambda e: (e["origin"], e["target"]))
     elif view == "cycles":
-        rows = [{"component": i, "package": name} for i, group in enumerate(package_cycles(graph))
+        try:
+            cycles = package_cycles(graph, scope.get("slice_root"), available)
+        except GraphConsistencyError:
+            inconsistent = True
+            cycles = package_cycles(graph, scope.get("slice_root"), available, validate=False)
+        rows = [{"component": i, "package": name} for i, group in enumerate(cycles)
                 if not symbol or symbol in group for name in group]
     else:
         field = {"members": "member_edges", "fields": "field_accesses", "hotspots": "hotspots"}[view]
@@ -114,10 +120,12 @@ def query(report, args):
         raise ValueError("Invalid report metadata.")
     if not isinstance(scope.get("focused"), bool) or not isinstance(scope.get("excluded_paths"), list):
         raise ValueError("Invalid report scope.")
-    incomplete = (sampled or not metadata["fingerprint"] or not metadata["project_id"]
+    incomplete = (inconsistent or sampled or not metadata["fingerprint"] or not metadata["project_id"]
                   or metadata["analysis_context"] != "whole-project"
                   or any(state in {"partial", "failed", "unavailable"} for state in status.values())
-                  or any(not tools[name].get("configuration") or not tools[name].get("version")
+                  or report.get("project", {}).get("compiled_inventory_provenance") == "unverified"
+                  or any(tools[name].get("configuration_provenance") == "unverified"
+                         or not tools[name].get("configuration") or not tools[name].get("version")
                          or not isinstance(tools[name].get("coverage"), list) for name in available))
     coverage = "unavailable" if not available else "partial" if incomplete else "observed"
     output = bounded_rows(rows, view, args.limit)

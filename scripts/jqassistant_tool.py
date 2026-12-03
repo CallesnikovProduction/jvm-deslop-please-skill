@@ -8,7 +8,7 @@ import xml.etree.ElementTree as ET
 import zipfile
 from pathlib import Path
 
-from tooling import archive_home, download, hash_file, maven_jars, run
+from tooling import archive_home, check_tree, download, hash_file, maven_jars, run, write_tree_receipt
 
 VERSION = "2.9.1"
 DISTRIBUTION = f"jqassistant-commandline-neo4jv5-{VERSION}"
@@ -93,8 +93,14 @@ def provision(cache, java, timeout, offline):
         if hash_file(archive) != ARCHIVE_SHA256:
             raise RuntimeError("jQAssistant distribution does not match its pinned SHA-256.")
         archive_home(archive, distribution)
+    if distribution_cached:
+        check_tree(distribution)
+    launcher = distribution / "lib" / f"com.buschmais.jqassistant.cli-{DISTRIBUTION}.jar"
+    if not launcher.is_file():
+        raise RuntimeError("Incomplete jQAssistant distribution. Select a clean external cache.")
     repository = directory / "plugin-repository"
     if repository.is_dir():
+        check_tree(repository)
         if not any(repository.rglob("*.jar")) or not any(repository.rglob("*.pom")):
             raise RuntimeError("Incomplete jQAssistant plugin repository. Select a clean external cache.")
         return (distribution, repository), distribution_cached
@@ -117,11 +123,13 @@ def provision(cache, java, timeout, offline):
         result = _execute((distribution, staged_repository), java, work, timeout, "available-scopes")
         if "java:classpath" not in result.stdout + result.stderr:
             raise RuntimeError("jQAssistant did not initialize the pinned Java scanner.")
+        write_tree_receipt(staged_repository)
         try:
             staged_repository.rename(repository)
         except OSError:
             if not repository.is_dir():
                 raise
+            check_tree(repository)
     return (distribution, repository), False
 
 

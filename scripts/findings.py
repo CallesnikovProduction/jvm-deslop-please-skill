@@ -68,6 +68,18 @@ def starts(name, package):
     return name == package or name.startswith(package + ".")
 
 
+def dependency_group(name, slice_root=None):
+    """One grouping contract for collection, comparison and saved-report queries."""
+    if slice_root is not None and not isinstance(slice_root, str):
+        raise ValueError("Invalid package slice grouping.")
+    package = name.rpartition(".")[0]
+    if not slice_root:
+        return package
+    if package.startswith(slice_root + "."):
+        return slice_root + "." + package[len(slice_root) + 1:].split(".", 1)[0]
+    return ""
+
+
 def bytecode_graph(results, root, sources, source_packages, slice_root, denies):
     class_locations = defaultdict(list)
     for path in sources if ("archunit" in results or "jqassistant" in results) else ():
@@ -100,18 +112,9 @@ def bytecode_graph(results, root, sources, source_packages, slice_root, denies):
 
     locations = {name: location(name, archunit_locations.get(name)) for name in nodes}
 
-    def group(name):
-        package = name.rpartition(".")[0]
-        if not slice_root:
-            return package
-        if package.startswith(slice_root + "."):
-            remainder = package[len(slice_root) + 1:]
-            return slice_root + "." + remainder.split(".", 1)[0]
-        return ""
-
     groups = defaultdict(list)
     for left, right in sorted(java_edges):
-        left_group, right_group = group(left), group(right)
+        left_group, right_group = dependency_group(left, slice_root), dependency_group(right, slice_root)
         if left_group and right_group and left_group != right_group:
             groups[(left_group, right_group)].append((left, right))
 

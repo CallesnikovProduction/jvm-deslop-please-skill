@@ -34,6 +34,11 @@ def report():
          "jqassistant": {"edges": [["a.A", "b.B"]], "member_edges_truncated": True}},
         ROOT, [], {}, None, [])
     return {"schema": 1, "fingerprint": "snapshot",
+            "project": {"compiled_inventory_provenance": "complete",
+                        "source_inventory": [{"path": f"{p}.java", "sha256": p} for p in ("a", "b", "c")],
+                        "compiled_inventory": [{"class": p + "." + p.upper(), "path": f"{p}.class",
+                                                "sha256": p, "source": {"path": f"{p}.java", "sha256": p}}
+                                               for p in ("a", "b", "c")]},
             "scope": {"focused": False, "analysis_context": "whole-project", "paths": [],
                       "excluded_paths": [], "source_roots": [], "project_id": "project"},
             "tools": [{"engine": name, "version": "1", "configuration": "rule", "status": "completed", "coverage": []}

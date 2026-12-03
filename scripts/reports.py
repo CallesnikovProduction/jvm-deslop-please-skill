@@ -7,7 +7,8 @@ import tempfile
 import time
 import xml.etree.ElementTree as ET
 
-from findings import components
+from findings import components, dependency_group
+from configuration import coverage_comparable
 from project import contained, paths_under
 from source_tools import local_name
 
@@ -109,19 +110,36 @@ def class_edges(graph, available=None):
     for row in rows:
         if (not isinstance(row, dict) or not all(isinstance(row.get(k), str) and row[k] for k in ("origin", "target"))
                 or not isinstance(row.get("sources"), list) or not row["sources"]
+                or not all(isinstance(source, str) for source in row["sources"])
                 or len(set(row["sources"])) != len(row["sources"]) or not set(row["sources"]) <= BYTECODE):
             raise ValueError("Invalid bytecode edge or provenance.")
         if available is not None and not set(row["sources"]) <= available:
-            raise ValueError("Edge has no matching producer evidence.")
+            raise GraphConsistencyError("Edge has no matching producer evidence.")
         yield row
 
 
-def package_cycles(graph):
+class GraphConsistencyError(ValueError):
+    """Derived graph evidence is missing or contradicts canonical observations."""
+
+
+def package_cycles(graph, slice_root=None, available=None, validate=True):
+    """Bytecode is canonical; reject contradictory derived package projections."""
+    if not isinstance(graph, dict):
+        raise GraphConsistencyError("Missing graph.")
     pairs = graph.get("package_edges")
-    if not isinstance(pairs, list) or not all(
-            isinstance(p, list) and len(p) == 2 and all(isinstance(v, str) and v for v in p) for p in pairs):
-        raise ValueError("Missing or invalid package edges.")
-    return sorted(components(pairs))
+    if validate and (not isinstance(pairs, list) or not all(
+            isinstance(p, list) and len(p) == 2 and all(isinstance(v, str) and v for v in p) for p in pairs)):
+        raise GraphConsistencyError("Missing or invalid package edges.")
+    rows = list(class_edges(graph, available))
+    canonical = set()
+    for row in rows:
+        left = dependency_group(row["origin"], slice_root)
+        right = dependency_group(row["target"], slice_root)
+        if left and right and left != right:
+            canonical.add((left, right))
+    if validate and set(map(tuple, pairs)) != canonical:
+        raise GraphConsistencyError("Package edges contradict canonical bytecode observations.")
+    return sorted(components(canonical))
 
 
 def compare(baseline, current):
@@ -140,14 +158,30 @@ def compare(baseline, current):
         left, right = old_tools[name], new_tools[name]
         if (same_scope and left["status"] == right["status"] == "completed"
                 and all(left.get(k) and left[k] == right.get(k) for k in ("version", "configuration"))
-                and isinstance(left.get("coverage"), list) and left["coverage"] == right.get("coverage")):
+                and isinstance(left.get("coverage"), list) and left["coverage"] == right.get("coverage")
+                and all(tool.get("configuration_provenance") != "unverified"
+                        and (not tool.get("project_config") or tool.get("configuration_provenance") == "complete")
+                        for tool in (left, right))):
             comparable.add(name)
 
     graphs = [report.get("graph") or {} for report in (baseline, current)]
     if not all(isinstance(g, dict) and isinstance(g.get("bytecode_edges"), list) for g in graphs):
         comparable -= BYTECODE
-    if not all(isinstance(g, dict) and isinstance(g.get("kotlin_imports"), list) for g in graphs):
+    if not all(isinstance(g, dict) and isinstance(g.get("kotlin_imports"), list)
+               and all(isinstance(row, list) and len(row) == 2
+                       and all(isinstance(v, str) and v for v in row) for row in g["kotlin_imports"])
+               for g in graphs):
         comparable.discard("konsist")
+    try:
+        for graph, tools in zip(graphs, (old_tools, new_tools)):
+            if not isinstance(graph, dict) or not isinstance(graph.get("bytecode_edges"), list):
+                raise GraphConsistencyError("Missing bytecode observations.")
+            available = {name for name, tool in tools.items() if tool["status"] in {"completed", "partial"}}
+            package_cycles(graph, scope.get("slice_root") if isinstance(scope, dict) else None, available)
+    except GraphConsistencyError:
+        comparable -= BYTECODE
+    if not coverage_comparable(baseline, current):
+        comparable -= BYTECODE
     bytecode_tools = comparable & BYTECODE
 
     def edges(graph):
@@ -182,7 +216,7 @@ def compare(baseline, current):
             if not all("package_edges" in g for g in graphs):
                 return False
             if other not in cycle_members:
-                cycle_members[other] = {p: i for i, group in enumerate(package_cycles(graphs[other])) for p in group}
+                cycle_members[other] = {p: i for i, group in enumerate(package_cycles(graphs[other], scope.get("slice_root"))) for p in group}
             # The original packages can still be mutually reachable via different intermediate edges.
             prefix = scope.get("slice_root")
             packages = set()
@@ -197,7 +231,7 @@ def compare(baseline, current):
         return True
 
     common = old.keys() & new.keys()
-    resolved = sorted(key for key in old.keys() - new.keys() if observable(old[key], 1, after))
+    resolved = sorted(key for key in old.keys() - new.keys() if old[key].get("confidence") == "deterministic" and observable(old[key], 1, after))
     added = sorted(key for key in new.keys() - old.keys() if observable(new[key], 0, before))
     edge_delta = {"status": "comparable" if bytecode_tools else "unverified",
                   "engines": sorted(bytecode_tools),

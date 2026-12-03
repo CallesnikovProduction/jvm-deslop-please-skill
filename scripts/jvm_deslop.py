@@ -15,7 +15,8 @@ import xml.etree.ElementTree as ET
 import zipfile
 
 import source_tools
-from findings import bytecode_graph, consolidate, fingerprint
+from configuration import configuration_identity, input_inventory
+from findings import ACTIONS, bytecode_graph, consolidate, fingerprint
 from project import SKIP, class_roots, contained, discover, git_scope, inventory_view, paths_under, stage_sources
 from reports import compare, junit, read_json, write_json
 from tooling import hash_file, java_version, jdk_java
@@ -123,7 +124,7 @@ def runtime_identity(java, runtime):
 
 
 def adapter_fingerprint(engine, adapter):
-    paths = [HERE / name for name in ("jvm_deslop.py", "project.py", "tooling.py", "findings.py")]
+    paths = [HERE / name for name in ("jvm_deslop.py", "configuration.py", "project.py", "tooling.py", "findings.py")]
     paths.append(Path(adapter.__file__))
     if engine in ("archunit", "konsist"):
         paths.append(adapter.PROBE)
@@ -132,6 +133,69 @@ def adapter_fingerprint(engine, adapter):
     elif engine == "detekt":
         paths.append(source_tools.ASSETS / "detekt.yml")
     return fingerprint([(p.name, hash_file(p)) for p in paths])
+
+
+def validate_cached_evidence(result, engine):
+    """Reject correctly checksummed caches whose nested evidence is unusable."""
+    def text(value):
+        return isinstance(value, str) and bool(value)
+
+    def integer(value):
+        return type(value) is int and value >= 0
+
+    def point(value):
+        return (isinstance(value, dict) and (text(value.get("file")) or text(value.get("symbol"))) and
+                (value.get("file") is None or text(value["file"])) and
+                (value.get("line") is None or integer(value["line"])) and
+                ("symbol" not in value or text(value["symbol"])))
+
+    def pair(value):
+        return isinstance(value, list) and len(value) == 2 and all(text(v) for v in value)
+
+    valid = True
+    for item in result["findings"]:
+        if not isinstance(item, dict):
+            valid = False
+            break
+        valid &= (item.get("category") in ACTIONS and item.get("confidence") in {"deterministic", "heuristic"}
+                  and isinstance(item.get("locations"), list) and bool(item["locations"])
+                  and all(point(p) for p in item["locations"]))
+        evidence = item.get("evidence")
+        if evidence is None:
+            valid &= item.get("source") in {*ENGINES, "cpd"} and text(item.get("rule"))
+        else:
+            valid &= (isinstance(evidence, list) and bool(evidence) and
+                      all(isinstance(e, dict) and e.get("source") in {*ENGINES, "cpd"} and text(e.get("rule"))
+                          and ("edge" not in e or pair(e["edge"])) for e in evidence))
+    for key in ("edges", "imports"):
+        if key in result:
+            valid &= isinstance(result[key], list) and all(pair(e) for e in result[key])
+    for key in ("locations", "packages"):
+        if key in result:
+            valid &= isinstance(result[key], dict) and all(
+                text(k) and isinstance(v, str) for k, v in result[key].items())
+    if "scanned_types" in result:
+        valid &= integer(result["scanned_types"])
+    if "coverage" in result:
+        valid &= isinstance(result["coverage"], list) and all(text(v) for v in result["coverage"])
+    for key in ("field_accesses", "member_edges"):
+        if key in result:
+            valid &= isinstance(result[key], list) and all(isinstance(row, dict) and
+                      text(row.get("origin")) and text(row.get("target")) for row in result[key])
+    if "declarations" in result:
+        valid &= isinstance(result["declarations"], list) and all(
+            isinstance(row, dict) and text(row.get("file")) and text(row.get("name"))
+            for row in result["declarations"])
+    if "edge_locations" in result:
+        valid &= isinstance(result["edge_locations"], dict) and all(
+            text(origin) and isinstance(targets, dict) and all(text(target) and integer(line)
+                for target, line in targets.items()) for origin, targets in result["edge_locations"].items())
+    if "import_locations" in result:
+        valid &= isinstance(result["import_locations"], dict) and all(
+            text(path) and isinstance(targets, dict) and all(text(target) and integer(line)
+                for target, line in targets.items()) for path, targets in result["import_locations"].items())
+    if not valid:
+        raise RuntimeError("Analyzer cache has invalid nested evidence. Retry with --fresh.")
 
 
 def cached_result(path, key, engine):
@@ -152,6 +216,10 @@ def cached_result(path, key, engine):
     }
     if any(not isinstance(result.get(k), kind) for k, kind in required[engine].items()):
         raise RuntimeError("Analyzer cache lacks expected evidence. Retry with --fresh.")
+    try:
+        validate_cached_evidence(result, engine)
+    except (KeyError, TypeError, IndexError, ValueError) as error:
+        raise RuntimeError("Analyzer cache has invalid nested evidence. Retry with --fresh.") from error
     return result
 
 
@@ -160,6 +228,7 @@ def analyze(args, root, cache, baseline):
     languages = sorted({"Java" if path.suffix == ".java" else "Kotlin" for path in sources})
     inventory["languages"] = languages
     configs = config_paths(args, root, inventory)
+    identities = {engine: configuration_identity(engine, configs.get(engine), root) for engine in ENGINES}
     scopes = sorted({contained(root, name).relative_to(root).as_posix() for name in args.scope})
     if args.git_diff is not None:
         changes = git_scope(root, args.git_diff, args.timeout)
@@ -224,7 +293,11 @@ def analyze(args, root, cache, baseline):
         for engine in ENGINES:
             adapter = backend(engine)
             engine_version = version(engine, adapter)
-            row = {"engine": engine, "version": engine_version, "status": "skipped"}
+            identity = identities[engine]
+            row = {"engine": engine, "version": engine_version, "status": "skipped",
+                   "configuration_provenance": identity["provenance"],
+                   "configuration_files": identity["files"],
+                   "configuration_unresolved": identity["unresolved"]}
             report["tools"].append(row)
             class_input = roots if java_issue and wants_classes else byte_hashes
             reason = ("Excluded by --engine." if engine not in selected_tools
@@ -236,7 +309,7 @@ def analyze(args, root, cache, baseline):
                 continue
             params = {"engine": engine, "version": engine_version, "java": runtime,
                       "runtime_id": runtime_id, "adapter_fingerprint": adapter_fingerprint(engine, adapter),
-                      "config": hash_file(configs[engine]) if configs.get(engine) else None}
+                      "config": identity}
             if configs.get(engine):
                 row["project_config"] = configs[engine].relative_to(root).as_posix()
             if engine == "pmd":
@@ -283,6 +356,7 @@ def analyze(args, root, cache, baseline):
             except SAFE_FAILURES as error:
                 row["status"] = "failed"
                 row["reason"] = failure(error)
+        inventory.update(input_inventory(root, sources, source_hashes, byte_hashes, scan_classes))
         graph, inferred = bytecode_graph(results, root, sources, results.get("konsist", {}).get("packages", {}),
                                          args.slice_root, denies)
         raw = [item for result in results.values() for item in result.get("findings", [])]

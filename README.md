@@ -182,7 +182,7 @@ For Android variants or custom JVM build outputs, pass `--classes` with the sele
 Run the standard-library suite from the skill directory with Python 3.11+ and Git. This covers Python orchestration, report interpretation, offline failures, scope, cache and graph behavior. Synthetic observations do not establish JVM compatibility.
 
 ```bash
-python -B -m unittest discover -s tests -p "test_python.py"
+python -B -m unittest discover -s tests -p "test_*.py"
 ```
 
 For decision-only scenarios and paired project trials, see the [evaluation guide](tests/EVALUATION.md).
