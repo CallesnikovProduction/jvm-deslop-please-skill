@@ -45,6 +45,16 @@ Use delegation only when supported and authorized, independent answers can chang
 
 Parallel edits require explicit disjoint ownership, agreed interfaces, isolation and a named integrator. Keep shared contracts and build edits with one owner. The primary agent checks material claims, resolves conflicts, owns cross-component invariants, design, integration and final verification.
 
+## Execute bundled tools directly
+
+Use the installed skill's bundled tools as documented executable interfaces. Invoke scripts directly without inspecting their implementation. Consult CLI help or the relevant reference section when necessary.
+
+Do not read, summarize, reverse-engineer or reimplement bundled scripts during ordinary skill execution. Inspect implementation only when necessary to diagnose a concrete tool defect, address a security concern or maintain the skill itself.
+
+Do not load README.md, test fixtures, evaluation materials or development reports as routine context. Prefer targeted commands, bounded output and graph queries over complete reports.
+
+Bundled tooling does not require routine source review. This does not waive execution permissions or safety checks for target-project code, build scripts, plugins and configurations.
+
 ## Converge and deliver
 
 Freeze scope at final verification. Reopen only for material correctness, safety, contract or verification failures. Repeat checks only for changed inputs or unresolved evidence that could change the decision. Defer optional improvements. Respect a request to narrow or stop.
