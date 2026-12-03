@@ -8,7 +8,7 @@ import xml.etree.ElementTree as ET
 import zipfile
 from pathlib import Path
 
-from tooling import archive_home, download, hash_file, maven_jars, run
+from tooling import archive_home, check_tree, download, hash_file, maven_jars, run, write_tree_receipt
 
 VERSION = "2.9.1"
 DISTRIBUTION = f"jqassistant-commandline-neo4jv5-{VERSION}"
@@ -24,8 +24,12 @@ def _launcher(distribution, work):
     launcher = work / "launcher.jar"
     with zipfile.ZipFile(original) as upstream, zipfile.ZipFile(launcher, "w") as jar:
         name = "META-INF/MANIFEST.MF"
+        if name not in upstream.namelist():
+            raise RuntimeError("Missing jQAssistant launcher manifest.")
         lines = upstream.read(name).decode("ascii").replace("\r\n ", "").splitlines()
-        class_path = next(line for line in lines if line.startswith("Class-Path: "))
+        class_path = next((line for line in lines if line.startswith("Class-Path: ")), None)
+        if not class_path:
+            raise RuntimeError("Missing jQAssistant launcher classpath.")
         # This config-only library selects five extra language/report plugins. The
         # isolated adapter explicitly selects the Java scanner below.
         libraries = [library for library in class_path.removeprefix("Class-Path: ").split()
@@ -89,8 +93,16 @@ def provision(cache, java, timeout, offline):
         if hash_file(archive) != ARCHIVE_SHA256:
             raise RuntimeError("jQAssistant distribution does not match its pinned SHA-256.")
         archive_home(archive, distribution)
+    if distribution_cached:
+        check_tree(distribution)
+    launcher = distribution / "lib" / f"com.buschmais.jqassistant.cli-{DISTRIBUTION}.jar"
+    if not launcher.is_file():
+        raise RuntimeError("Incomplete jQAssistant distribution. Select a clean external cache.")
     repository = directory / "plugin-repository"
     if repository.is_dir():
+        check_tree(repository)
+        if not any(repository.rglob("*.jar")) or not any(repository.rglob("*.pom")):
+            raise RuntimeError("Incomplete jQAssistant plugin repository. Select a clean external cache.")
         return (distribution, repository), distribution_cached
     if offline:
         raise RuntimeError("jQAssistant Java plugin is absent from the offline cache.")
@@ -111,11 +123,13 @@ def provision(cache, java, timeout, offline):
         result = _execute((distribution, staged_repository), java, work, timeout, "available-scopes")
         if "java:classpath" not in result.stdout + result.stderr:
             raise RuntimeError("jQAssistant did not initialize the pinned Java scanner.")
+        write_tree_receipt(staged_repository)
         try:
             staged_repository.rename(repository)
         except OSError:
             if not repository.is_dir():
                 raise
+            check_tree(repository)
     return (distribution, repository), False
 
 

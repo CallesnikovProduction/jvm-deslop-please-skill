@@ -14,7 +14,6 @@
 | DEAD_CODE | Look for dynamic registration, cross-module callers and code generation. A static report is a lead. |
 | EXCESSIVE_COMPLEXITY | Trace a broken or hard-to-change flow against its contract. Prefer simplification that clarifies the invariant or reduces failure paths. |
 | DEPENDENCY_HOTSPOT | Consider fan-in and fan-out separately. A highly reused stable API or an intentional composition root may be healthy. |
-
 | PHANTOM_ABSTRACTION | Trace the concrete requirement and supported variation behind an interface or extension point. Check public extension contracts before removing it. |
 | DEFENSIVE_NOISE | Establish input guarantees and reachable states before identifying redundant checks or unreachable branches. Retain checks protecting untrusted boundaries and concurrent state. |
 | SILENT_FAILURE | Trace a caught exception or fallback through its observable outcome. Check whether callers receive a false success, lose cancellation or lose actionable diagnostics. |
@@ -28,7 +27,7 @@ The CLI reports `deterministic` observed bytecode checks, and `heuristic` metric
 
 Test the proposed explanation before editing. For a cycle, follow the edges from callers and inspect what decision travels in both directions. A new interface in the wrong owner can rename the dependency while preserving the coordination cost. For a shallow module, compare what callers need to know before and after removing a forwarding hop. That hop may own retry, transaction, lifecycle or translation behavior. For duplication, verify whether the copies must change for the same reason. Similar tax and discount calculations can have independent rules.
 
-Use `graph.bytecode_edges`, `graph.package_edges`, member accesses and Kotlin imports as the raw architecture map. Convert the relevant part into a small diagram using the actual dependency direction. For manual findings, save a sibling JSON array beside the machine report and refer to both files. Use the same record fields, with your own unique ID and `source: "agent"` in evidence. Attach stable symbols or relative locations wherever available.
+Use `graph.bytecode_edges`, `graph.package_edges`, member accesses and Kotlin imports as the raw architecture map. Diagram substantial direction changes when useful. When persisting manual findings, save a sibling JSON array beside the machine report and refer to both files. Use the same record fields, with your own unique ID and `source: "agent"` in evidence. Attach stable symbols or relative locations wherever available.
 
 ```json
 {
@@ -48,6 +47,6 @@ Use `graph.bytecode_edges`, `graph.package_edges`, member accesses and Kotlin im
 Record scope, tool versions, build results and coverage. Describe fields omitted by unavailable tools and practical consequences for the verification claim.
 
 
-These eight categories use agent review with concrete evidence and the same finding schema. The current CLI does not automatically detect them. Mark them as `judgment` until their proposed explanation has been checked.
+Categories from PHANTOM_ABSTRACTION through SEMANTIC_NOISE require semantic review. Keep them separate from mechanical observations.
 
 For module/ownership diagnosis and TODO classification, read [architecture engineering](architecture-engineering.md). Deferred-work markers are leads, not automatic findings; retain this schema and confidence semantics.

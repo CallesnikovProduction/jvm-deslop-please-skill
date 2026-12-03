@@ -37,7 +37,11 @@ def contained(root, arg):
 
 
 def paths_under(root, excludes=SKIP, excluded_paths=()):
-    for directory, children, files in os.walk(root, followlinks=False):
+    def unreadable(error):
+        # Silently omitting a subtree could turn lost coverage into a resolved finding.
+        raise error
+
+    for directory, children, files in os.walk(root, followlinks=False, onerror=unreadable):
         current = Path(directory)
         children[:] = sorted(n for n in children if n.casefold() not in excludes
                              and not any((current / n) == path or (current / n).is_relative_to(path)
@@ -71,7 +75,25 @@ def non_jvm_set(name):
     return re.match(r"(?i)(ios|native|apple|macos|linux|mingw|watchos|tvos|js|wasm)", name)
 
 
-def discover(root, extra_sources=(), exclude=()):
+def discovery_inputs(root, under, ignored):
+    """Start at a named subtree without bypassing normal exclusions on its ancestors."""
+    start = contained(root, under)
+    original = root / under
+    if original.absolute() != start or original.is_symlink() or is_junction(original):
+        raise ValueError("Select a direct project path without links or parent traversal.")
+    rel = start.relative_to(root)
+    if (any(part.casefold() in SKIP for part in rel.parts)
+            or any(start.is_relative_to(path) for path in ignored)):
+        raise ValueError("The requested path is excluded from discovery.")
+    if start.is_file():
+        yield start
+    elif start.is_dir():
+        yield from paths_under(start, excluded_paths=ignored)
+    else:
+        raise ValueError("The requested discovery path does not exist.")
+
+
+def discover(root, extra_sources=(), exclude=(), *, under="."):
     # Root-only conventions avoid hiding legitimate packages named e.g. backup.
     ignored = {contained(root, value) for value in
                (".tools", ".cache", ".runtime", ".worktrees", "retained", "source-copies", "backups", *exclude)}
@@ -87,7 +109,7 @@ def discover(root, extra_sources=(), exclude=()):
     frameworks = set()
     targets = set()
     settings, config_hints = [], []
-    for path in paths_under(root, excluded_paths=ignored):
+    for path in discovery_inputs(root, under, ignored):
         rel = path.relative_to(root)
         name = path.name
         if name in {"detekt.yml", "detekt.yaml", "pmd.xml", ".jqassistant.yml",
@@ -150,6 +172,18 @@ def discover(root, extra_sources=(), exclude=()):
     return inventory, sorted(production), sorted(build_paths), module_paths
 
 
+def inventory_view(root, args):
+    """Expose only local source observations. A subtree can omit its owning build."""
+    if not 1 <= args.limit <= 200:
+        raise ValueError("Limit must be between 1 and 200.")
+    info, sources, builds, _ = discover(root, args.source_root, args.exclude, under=args.under)
+    paths = sorted((p.relative_to(root).as_posix() for p in sources + builds))
+    return {"under": contained(root, args.under).relative_to(root).as_posix(),
+            "coverage": "inferred-local-files", "production_files": len(sources),
+            "build_files": len(builds), "generated_sources_excluded": info["generated_sources_excluded"],
+            "paths": paths[:args.limit], "truncated": len(paths) > args.limit}
+
+
 def class_roots(root, modules, explicit):
     if explicit:
         locations = [contained(root, name) for name in explicit]
@@ -192,4 +226,3 @@ def in_scope(path, scopes):
         return False
     value = PurePosixPath(path)
     return any(value == PurePosixPath(scope) or value.is_relative_to(PurePosixPath(scope)) for scope in scopes)
-

@@ -68,9 +68,21 @@ def starts(name, package):
     return name == package or name.startswith(package + ".")
 
 
+def dependency_group(name, slice_root=None):
+    """One grouping contract for collection, comparison and saved-report queries."""
+    if slice_root is not None and not isinstance(slice_root, str):
+        raise ValueError("Invalid package slice grouping.")
+    package = name.rpartition(".")[0]
+    if not slice_root:
+        return package
+    if package.startswith(slice_root + "."):
+        return slice_root + "." + package[len(slice_root) + 1:].split(".", 1)[0]
+    return ""
+
+
 def bytecode_graph(results, root, sources, source_packages, slice_root, denies):
     class_locations = defaultdict(list)
-    for path in sources:
+    for path in sources if ("archunit" in results or "jqassistant" in results) else ():
         relative = path.relative_to(root).as_posix()
         package = source_packages.get(relative)
         if package is None:
@@ -100,18 +112,9 @@ def bytecode_graph(results, root, sources, source_packages, slice_root, denies):
 
     locations = {name: location(name, archunit_locations.get(name)) for name in nodes}
 
-    def group(name):
-        package = name.rpartition(".")[0]
-        if not slice_root:
-            return package
-        if package.startswith(slice_root + "."):
-            remainder = package[len(slice_root) + 1:]
-            return slice_root + "." + remainder.split(".", 1)[0]
-        return ""
-
     groups = defaultdict(list)
     for left, right in sorted(java_edges):
-        left_group, right_group = group(left), group(right)
+        left_group, right_group = dependency_group(left, slice_root), dependency_group(right, slice_root)
         if left_group and right_group and left_group != right_group:
             groups[(left_group, right_group)].append((left, right))
 
@@ -148,13 +151,17 @@ def bytecode_graph(results, root, sources, source_packages, slice_root, denies):
         [{"symbol": name, "fan_in": degree_in[name], "fan_out": degree_out[name],
           "file": locations[name]["file"]} for name in nodes if degree_in[name] + degree_out[name] >= 10],
         key=lambda node: (-node["fan_in"] - node["fan_out"], node["symbol"]))
+    ranked = {row["symbol"]: set() for row in hotspots[:20]}
+    if ranked:
+        for (left, right), tools in java_edges.items():
+            for name in (left, right):
+                if name in ranked:
+                    ranked[name].update(tools)
     for hotspot in hotspots[:20]:
         findings.append({"category": "DEPENDENCY_HOTSPOT", "identity": hotspot["symbol"],
                          "confidence": "heuristic", "locations": [locations[hotspot["symbol"]]],
                          "evidence": [{"source": tool, "rule": "ObservedDegree", **hotspot}
-                                      for tool in ("archunit", "jqassistant")
-                                      if any(hotspot["symbol"] in edge and tool in tools
-                                             for edge, tools in java_edges.items())]})
+                                      for tool in sorted(ranked[hotspot["symbol"]])]})
     imports = konsist.get("imports", [])
     for path, target in imports:
         package = source_packages.get(path, "")
@@ -203,4 +210,3 @@ def consolidate(raw, modules, scopes):
     for entry in merged.values():
         entry["evidence"] = [json.loads(value) for value in sorted(set(map(stable, entry["evidence"])))]
     return sorted(merged.values(), key=lambda x: (x["confidence"] != "deterministic", x["category"], x["id"]))
-
