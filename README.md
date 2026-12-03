@@ -47,11 +47,11 @@ The goal is not to make every project conform to a particular architectural styl
 | Requirement | Purpose |
 | --- | --- |
 | Python 3.11+ | Runs the analysis CLI |
-| JDK 17+ | Runs the JVM analyzers |
+| JDK 17+ | Required for bundled analyzers. Local inventory, saved graph queries and Python tests work without Java. |
 | Git | Installs the skill and supports diff-scoped audits |
 | Maven or Gradle | Runs the corresponding project's native build and tests |
 
-The analyzers are provisioned on the first applicable analysis. You do not need to install each analyzer manually.
+Select only the analyzers that answer the question. The first authorized bootstrap provisions pinned dependencies in an external cache.
 
 ### 1. Install the Codex skill
 
@@ -86,23 +86,19 @@ Start with a read-only audit:
 $jvm-deslop-please audit
 ```
 
-Codex inventories the project, selects applicable analysis tools, and saves a JSON report outside the target repository.
+Codex starts with the relevant contracts, consumers and tests. A focused question can finish from source alone. For a component investigation, inspect its dependency neighborhood. Expand to project-wide reconstruction for systemic risks or a requested deep review. Investigation depth never grants edit permission.
 
-### 3. Let the toolchain initialize
-
-The first analysis downloads the applicable tools from Maven Central and caches them outside your project. Subsequent runs can reuse the cached tools.
-
-> [!IMPORTANT]
-> Initial provisioning requires access to Maven Central. The audit itself does not write into the target project; native builds and tests are separate verification steps.
+For bundled analysis, review project rules first. Run `doctor`, then `bootstrap` for the selected engines. A cold cache requires authorized access to Maven Central. Keep reports outside the project. Without Java, continue with source, Git and saved evidence and state which checks remain unavailable.
 
 ## Using the skill in Codex
 
-Choose the operation that matches your intent. An audit investigates; a refactor changes code; a guard makes an agreed architectural constraint executable; verification compares results against a baseline.
+These are agent workflows. The CLI below supplies mechanical evidence for them.
 
 | Mode | Example prompt | Behavior |
 | --- | --- | --- |
-| **Audit** | `$jvm-deslop-please audit` | Inventories and analyzes the project without writing into it; saves an external JSON report. |
+| **Audit** | `$jvm-deslop-please audit` | Investigates without project writes. Saves external JSON when analyzer evidence is needed. |
 | **Refactor** | `$jvm-deslop-please refactor current Git diff` | Establishes a baseline, fixes supported findings within scope, and reruns relevant checks. |
+| **Evolve** | `$jvm-deslop-please evolve billing into a Gradle module, including settings and dependencies` | Tests the need for isolation, preserves contracts and migrates in verified groups within explicit authority. |
 | **Guard** | `$jvm-deslop-please guard the billing package boundary` | Adds a regression test for an agreed dependency rule. |
 | **Verify** | `$jvm-deslop-please verify against the saved baseline` | Compares current findings and native test results with an earlier run. |
 
@@ -146,22 +142,32 @@ For exact versions, input requirements and coverage, consult [tool integrations]
 
 The analysis CLI can also be invoked directly from the skill directory, without issuing a Codex prompt.
 
+### Inspect a subtree or saved graph without Java
+
+```bash
+python -B scripts/jvm_deslop.py inventory tests/fixtures/java-maven --under src/main/java/example/domain
+python -B scripts/jvm_deslop.py query /tmp/jvm-baseline.json incoming --symbol example.domain.Invoice --limit 10
+```
+
+The second example requires an existing report. `inventory --under` bounds file discovery. `analyze --scope` and `--git-diff` filter findings while keeping full dependency context. A query reports producer coverage, source sampling and output truncation separately. An empty projection cannot prove independence.
+
 ### Inspect the environment
 
 ```bash
 python scripts/jvm_deslop.py doctor /path/to/project
+python scripts/jvm_deslop.py bootstrap /path/to/project --engine archunit
 ```
 
 ### Capture an analysis baseline
 
 ```bash
-python scripts/jvm_deslop.py analyze /path/to/project --output /tmp/jvm-baseline.json
+python scripts/jvm_deslop.py analyze /path/to/project --engine archunit --output /tmp/jvm-baseline.json
 ```
 
 ### Compare a subsequent analysis
 
 ```bash
-python scripts/jvm_deslop.py verify /path/to/project --baseline /tmp/jvm-baseline.json --output /tmp/jvm-current.json
+python scripts/jvm_deslop.py verify /path/to/project --engine archunit --baseline /tmp/jvm-baseline.json --output /tmp/jvm-current.json
 ```
 
 Replace `/path/to/project` with your project path. Keep reports outside the target repository. On Windows, use writable absolute paths instead of `/tmp`.
@@ -173,9 +179,18 @@ For Android variants or custom JVM build outputs, pass `--classes` with the sele
 
 ## Acceptance tests
 
-Run the acceptance suite from the skill directory:
+Run the standard-library suite from the skill directory with Python 3.11+ and Git. This covers Python orchestration, report interpretation, offline failures, scope, cache and graph behavior. Synthetic observations do not establish JVM compatibility.
 
 ```bash
+python -B -m unittest discover -s tests -p "test_python.py"
+```
+
+For decision-only scenarios and paired project trials, see the [evaluation guide](tests/EVALUATION.md).
+
+Run native acceptance with a JDK 21 toolchain including `javap`, Maven, Gradle 9.4.1 and Git. The full run includes the structural suite. Use the first command for structural checks alone or the second for the entire matrix.
+
+```bash
+python -B tests/acceptance.py --structural-only
 python -B tests/acceptance.py
 ```
 
@@ -194,7 +209,7 @@ If Gradle 9.4.1 is unavailable on `PATH` and in the wrapper cache, supply its ex
 
 | Environment | Documented coverage |
 | --- | --- |
-| Windows, JDK 21 | Full acceptance suite ran |
+| Windows, JDK 21 | Historical full run on the earlier implementation. Revalidate the candidate before claiming native acceptance. |
 | Linux | Project detection |
 | Android / multiplatform | Input selection documented; outside the acceptance fixture matrix |
 
@@ -208,6 +223,9 @@ See [acceptance requirements](references/tool-integrations.md).
 | Reference | Contents |
 | --- | --- |
 | [SKILL.md](SKILL.md) | Agent instructions and workflow |
+| [Architecture engineering](references/architecture-engineering.md) | Ownership, target design, module decisions and deferred work |
+| [Refactoring safety](references/refactoring-safety.md) | Behavioral baselines, guards and bytecode provenance |
+| [Structural refactoring](references/structural-refactoring.md) | Relocation, visibility and build topology |
 | [Finding taxonomy](references/findings.md) | Architectural finding categories |
 | [Tool integrations](references/tool-integrations.md) | Analyzer versions, CLI options, coverage and acceptance requirements |
 

@@ -1,6 +1,6 @@
 # Structural refactoring (L3/L4)
 
-Use this reference inside the existing REFACTOR baseline/change/VERIFY workflow, not as a separate verification gate. L1 changes expressions, methods and control flow; L2 changes class responsibilities/dependencies; L3 changes packages and class placement; L4 changes Maven/Gradle modules, build topology or inter-module dependencies. L4 requires explicit user authorization for that topology change; natural-language authority in the original request persists within its agreed scope. A broad cleanup request alone does not supply it.
+Apply the mode, authority and baseline gates in SKILL.md to each structural group.
 
 ## Eligibility and baseline
 

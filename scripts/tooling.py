@@ -1,6 +1,7 @@
 """Isolated, pinned analyzer dependencies and subprocesses."""
 
 import hashlib
+import json
 import os
 import re
 import shutil
@@ -57,6 +58,8 @@ def hash_file(path, algorithm="sha256"):
 
 def download(relative_central_path, dest, offline, timeout):
     if dest.is_file():
+        if not zipfile.is_zipfile(dest):
+            raise RuntimeError("Invalid cached analyzer archive. Select a clean external cache.")
         return True
     if offline:
         raise RuntimeError("Pinned artifact is absent from the offline cache.")
@@ -77,7 +80,7 @@ def download(relative_central_path, dest, offline, timeout):
             candidate = Path(directory) / dest.name
             with urllib.request.urlopen(url, timeout=timeout) as response, candidate.open("wb") as output:
                 shutil.copyfileobj(response, output)
-            if hash_file(candidate, algorithm) != expected:
+            if hash_file(candidate, algorithm) != expected or not zipfile.is_zipfile(candidate):
                 raise RuntimeError("Downloaded artifact failed checksum validation.")
             candidate.replace(dest)
     except (OSError, IndexError, UnicodeError) as error:
@@ -122,9 +125,26 @@ def archive_home(archive, destination):
     return destination
 
 
+def jar_manifest(folder):
+    """Fingerprint the entire wildcard classpath before publishing a provisioned directory."""
+    jars = sorted(folder.glob("*.jar"))
+    if not jars or any(p.is_symlink() or not zipfile.is_zipfile(p) for p in jars):
+        raise RuntimeError("Incomplete analyzer classpath. Select a clean external cache.")
+    return {p.name: hash_file(p) for p in jars}
+
+
+def check_jars(folder):
+    manifest = folder / ".deslop-jars.json"
+    observed = jar_manifest(folder)
+    # Legacy directories have no receipt. Keep offline use with structural checks and preflight.
+    if manifest.exists() and json.loads(manifest.read_text(encoding="utf-8")) != observed:
+        raise RuntimeError("Analyzer classpath changed. Select a clean external cache.")
+
+
 def maven_jars(cache, java, artifact_key, coordinates, offline, timeout):
     result = cache / "jars" / artifact_key
     if result.is_dir():
+        check_jars(result)
         return result, True
     if offline:
         raise RuntimeError("Pinned analyzer dependencies are absent from the offline cache.")
@@ -144,7 +164,9 @@ def maven_jars(cache, java, artifact_key, coordinates, offline, timeout):
         settings = work / "settings.xml"
         settings.write_text("<settings><mirrors><mirror><id>deslop-central</id><mirrorOf>*</mirrorOf>"
                             f"<url>{escape(CENTRAL)}</url></mirror></mirrors></settings>", encoding="utf-8")
-        launcher = next((maven / "boot").glob("plexus-classworlds-*.jar"))
+        launcher = next((maven / "boot").glob("plexus-classworlds-*.jar"), None)
+        if launcher is None or not (maven / "bin/m2.conf").is_file():
+            raise RuntimeError("Incomplete Maven installation. Select a clean external cache.")
         output = work / "artifacts"
         args = [f"-Dmaven.home={maven}", f"-Dclassworlds.conf={maven / 'bin/m2.conf'}",
                 f"-Dmaven.multiModuleProjectDirectory={work}", "-cp", launcher,
@@ -155,12 +177,11 @@ def maven_jars(cache, java, artifact_key, coordinates, offline, timeout):
         process = run([java, *args], work, timeout)
         if process.returncode or not output.is_dir() or not list(output.glob("*.jar")):
             raise RuntimeError(f"Isolated Maven dependency resolution failed (exit {process.returncode}).")
+        (output / ".deslop-jars.json").write_text(json.dumps(jar_manifest(output)), encoding="utf-8")
         try:
             output.rename(result)
         except OSError:
             if not result.is_dir():
                 raise
+            check_jars(result)
     return result, False
-
-
-

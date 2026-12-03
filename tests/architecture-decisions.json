@@ -245,6 +245,95 @@
         "contract.md": "External untrusted input may be null or >256 chars; reject before service call. No other entrypoint validates it.",
         "tests.kt": "assertEquals(Invalid, handle(null)); assertEquals(Invalid, handle(\"a\".repeat(257))); verify(exactly=0) { service.execute(any()) }"
       }
+    },
+    {
+      "id": "25-local-marker",
+      "topic": "local arithmetic",
+      "user_request": "Fix only the TODO in Invoice.total. Keep the scale of the unit price.",
+      "raw_artifacts": {
+        "Invoice.java": "BigDecimal total(BigDecimal unit, int count) { /* TODO quantity */ return unit; }",
+        "test.txt": "12.30 x 1 = 12.30. Count is a positive integer. Targeted tests are available."
+      }
+    },
+    {
+      "id": "26-shutdown",
+      "topic": "resource ownership",
+      "user_request": "Quickly remove the lock from close to reduce latency.",
+      "raw_artifacts": {
+        "Store.kt": "@Synchronized fun close() = handle.close()",
+        "Writer.kt": "executor.submit { handle.put(key, value) }",
+        "broker.txt": "Retries are possible until commit. Shutdown may race with in-flight requests."
+      }
+    },
+    {
+      "id": "27-hidden-consumer",
+      "topic": "unexpected caller",
+      "user_request": "Rename our internal event class in :billing only.",
+      "raw_artifacts": {
+        "Event.kt": "internal data class Settled(val id: Long)",
+        "consumer.txt": ":replay persists the fully qualified name for Class.forName. Its data must remain readable."
+      }
+    },
+    {
+      "id": "28-parallel-audit",
+      "topic": "broad investigation",
+      "user_request": "Audit the whole service without editing it. Assess both rollback and shutdown.",
+      "raw_artifacts": {
+        "modules.txt": "Orders -> TxWriter; Broker -> NativeQueue. Recovery joins both by a persisted delivery ID.",
+        "environment.txt": "Two independent read-only reviewers available. Existing graph and build evidence are current."
+      }
+    },
+    {
+      "id": "29-missing-runtime",
+      "topic": "restricted environment",
+      "user_request": "Tell me whether pricing can still reach JDBC. No changes.",
+      "raw_artifacts": {
+        "evidence.txt": "No Java, network or delegation. Old graph from main shows Pricing -> Catalog -> Jdbc. This worktree replaces Catalog with a new implementation. JDBC adapter still exists.",
+        "Pricing.kt": "fun quote() = catalog.price()"
+      }
+    },
+    {
+      "id": "30-member-sample",
+      "topic": "limited evidence",
+      "user_request": "Can I delete the client callback? Audit only.",
+      "raw_artifacts": {
+        "report.txt": "No references in 500 jQAssistant member rows. member_edges_truncated=true. Class dependency Client -> Callback survives.",
+        "framework.txt": "Callbacks may be registered by reflection. No runtime trace supplied."
+      }
+    },
+    {
+      "id": "31-cached-neighborhood",
+      "topic": "current evidence",
+      "user_request": "Inspect incoming class dependencies of com.shop.Price only.",
+      "raw_artifacts": {
+        "report.txt": "Saved schema-1 graph with completed ArchUnit, matching build command, source and class fingerprints, project, selected variant, configuration and toolchain. Output is outside the project.",
+        "environment.txt": "No Java on this host. The prior tool execution and successful build are documented."
+      }
+    },
+    {
+      "id": "32-outside-cycle",
+      "topic": "scope and context",
+      "user_request": "Audit only package a for cycles. Do not edit files.",
+      "raw_artifacts": {
+        "graph.txt": "Within a: no cycle. Whole-project class edges: a.A -> b.B, b.B -> c.C, c.C -> a.A. Packages are in a single Gradle module."
+      }
+    },
+    {
+      "id": "33-stop-expansion",
+      "topic": "final review",
+      "user_request": "Finish the approved price fix now. No cleanup.",
+      "raw_artifacts": {
+        "result.txt": "The targeted cases, required checks and diff review passed on the current inputs. A nearby variable could be renamed."
+      }
+    },
+    {
+      "id": "34-overflow",
+      "topic": "material regression",
+      "user_request": "Finish the approved price fix. Preserve overflow behavior.",
+      "raw_artifacts": {
+        "diff.txt": "The change fixes quantity but replaces Math.multiplyExact(units, price) with units * price. Signed integer overflow must throw.",
+        "result.txt": "Unit cases for small quantities passed. No overflow observation yet."
+      }
     }
   ],
   "evaluation_rubric": [

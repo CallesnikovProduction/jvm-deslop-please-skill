@@ -24,8 +24,12 @@ def _launcher(distribution, work):
     launcher = work / "launcher.jar"
     with zipfile.ZipFile(original) as upstream, zipfile.ZipFile(launcher, "w") as jar:
         name = "META-INF/MANIFEST.MF"
+        if name not in upstream.namelist():
+            raise RuntimeError("Missing jQAssistant launcher manifest.")
         lines = upstream.read(name).decode("ascii").replace("\r\n ", "").splitlines()
-        class_path = next(line for line in lines if line.startswith("Class-Path: "))
+        class_path = next((line for line in lines if line.startswith("Class-Path: ")), None)
+        if not class_path:
+            raise RuntimeError("Missing jQAssistant launcher classpath.")
         # This config-only library selects five extra language/report plugins. The
         # isolated adapter explicitly selects the Java scanner below.
         libraries = [library for library in class_path.removeprefix("Class-Path: ").split()
@@ -91,6 +95,8 @@ def provision(cache, java, timeout, offline):
         archive_home(archive, distribution)
     repository = directory / "plugin-repository"
     if repository.is_dir():
+        if not any(repository.rglob("*.jar")) or not any(repository.rglob("*.pom")):
+            raise RuntimeError("Incomplete jQAssistant plugin repository. Select a clean external cache.")
         return (distribution, repository), distribution_cached
     if offline:
         raise RuntimeError("jQAssistant Java plugin is absent from the offline cache.")

@@ -70,7 +70,7 @@ def starts(name, package):
 
 def bytecode_graph(results, root, sources, source_packages, slice_root, denies):
     class_locations = defaultdict(list)
-    for path in sources:
+    for path in sources if ("archunit" in results or "jqassistant" in results) else ():
         relative = path.relative_to(root).as_posix()
         package = source_packages.get(relative)
         if package is None:
@@ -148,13 +148,17 @@ def bytecode_graph(results, root, sources, source_packages, slice_root, denies):
         [{"symbol": name, "fan_in": degree_in[name], "fan_out": degree_out[name],
           "file": locations[name]["file"]} for name in nodes if degree_in[name] + degree_out[name] >= 10],
         key=lambda node: (-node["fan_in"] - node["fan_out"], node["symbol"]))
+    ranked = {row["symbol"]: set() for row in hotspots[:20]}
+    if ranked:
+        for (left, right), tools in java_edges.items():
+            for name in (left, right):
+                if name in ranked:
+                    ranked[name].update(tools)
     for hotspot in hotspots[:20]:
         findings.append({"category": "DEPENDENCY_HOTSPOT", "identity": hotspot["symbol"],
                          "confidence": "heuristic", "locations": [locations[hotspot["symbol"]]],
                          "evidence": [{"source": tool, "rule": "ObservedDegree", **hotspot}
-                                      for tool in ("archunit", "jqassistant")
-                                      if any(hotspot["symbol"] in edge and tool in tools
-                                             for edge, tools in java_edges.items())]})
+                                      for tool in sorted(ranked[hotspot["symbol"]])]})
     imports = konsist.get("imports", [])
     for path, target in imports:
         package = source_packages.get(path, "")
@@ -203,4 +207,3 @@ def consolidate(raw, modules, scopes):
     for entry in merged.values():
         entry["evidence"] = [json.loads(value) for value in sorted(set(map(stable, entry["evidence"])))]
     return sorted(merged.values(), key=lambda x: (x["confidence"] != "deterministic", x["category"], x["id"]))
-

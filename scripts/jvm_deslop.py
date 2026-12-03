@@ -12,40 +12,22 @@ import subprocess
 import sys
 import tempfile
 import xml.etree.ElementTree as ET
+import zipfile
 
 import source_tools
 from findings import bytecode_graph, consolidate, fingerprint
-from project import SKIP, class_roots, contained, discover, git_scope, paths_under, stage_sources
+from project import SKIP, class_roots, contained, discover, git_scope, inventory_view, paths_under, stage_sources
+from reports import compare, junit, read_json, write_json
 from tooling import hash_file, java_version, jdk_java
 from preflight import jdk_candidates, smoke
+from query import add_query, query
 
 HERE = Path(__file__).resolve().parent
 ENGINES = ("archunit", "konsist", "detekt", "pmd", "jqassistant")
 SOURCE_ENGINES = {"konsist", "detekt", "pmd"}
 PACKAGE = r"[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*"
-SAFE_FAILURES = (RuntimeError, ValueError, OSError, TimeoutError, subprocess.TimeoutExpired, ET.ParseError)
-
-
-def write_json(path, report):
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.NamedTemporaryFile(dir=path.parent, mode="w", encoding="utf-8", newline="\n",
-                                     delete=False) as stream:
-        temp = Path(stream.name)
-        try:
-            json.dump(report, stream, ensure_ascii=False, sort_keys=True, indent=2)
-            stream.write("\n")
-        except BaseException:
-            stream.close()
-            temp.unlink(missing_ok=True)
-            raise
-    try:
-        temp.replace(path)
-    finally:
-        temp.unlink(missing_ok=True)
-
-
-def read_json(path):
-    return json.loads(path.read_text(encoding="utf-8"))
+SAFE_FAILURES = (RuntimeError, ValueError, OSError, TimeoutError, subprocess.TimeoutExpired, ET.ParseError,
+                 zipfile.BadZipFile)
 
 
 def outside(root, value):
@@ -134,70 +116,43 @@ def config_paths(args, root, inventory):
     return result
 
 
-def junit(root, reports):
-    paths = set()
-    missing = False
-    for value in reports:
-        path = contained(root, value)
-        if path.is_file():
-            paths.add(path)
-        elif path.is_dir():
-            matches = {entry for entry in paths_under(path, set())
-                       if entry.name.startswith("TEST-") and entry.suffix == ".xml"}
-            missing |= not matches
-            paths.update(matches)
-        else:
-            missing = True
-    total = Counter(tests=0, failures=0, errors=0, skipped=0)
-    for path in sorted(paths):
-        doc = ET.parse(path).getroot()
-        if source_tools.local_name(doc) not in ("testsuite", "testsuites"):
-            raise ValueError("Unsupported JUnit XML report root.")
-        for suite in doc.iter():
-            if source_tools.local_name(suite) == "testcase":
-                total["tests"] += 1
-                for kind in ("failure", "error", "skipped"):
-                    total[{"failure": "failures", "error": "errors", "skipped": "skipped"}[kind]] += sum(
-                        source_tools.local_name(result) == kind for result in suite)
-    status = ("not_supplied" if not reports else "failed" if total["failures"] or total["errors"] else
-              "missing" if missing or not total["tests"] else "all_skipped"
-              if total["tests"] <= total["skipped"] else "passed")
-    return {"status": status, **total, "report_count": len(paths)}
+def runtime_identity(java, runtime):
+    release = java.parent.parent / "release"
+    return fingerprint([str(java.resolve()), runtime, hash_file(java),
+                        hash_file(release) if release.is_file() else None])
 
 
-def compare(baseline, current):
-    if baseline.get("schema") != 1 or not isinstance(baseline.get("findings"), list):
-        raise ValueError("Unsupported baseline report schema.")
-    old = {item["id"]: item for item in baseline["findings"]}
-    new = {item["id"]: item for item in current["findings"]}
-    old_tools = {tool["engine"]: tool for tool in baseline.get("tools", [])}
-    new_tools = {tool["engine"]: tool for tool in current["tools"]}
-    comparable = {name for name, tool in old_tools.items()
-                  if tool["status"] == "completed" and new_tools.get(name, {}).get("status") == "completed"
-                  and tool.get("configuration") == new_tools[name].get("configuration")}
-    same_scope = baseline.get("scope") == current["scope"]
-    def observable(item, observed_tools):
-        sources = {"pmd" if row["source"] == "cpd" else row["source"] for row in item["evidence"]}
-        return same_scope and sources <= observed_tools
-    common = old.keys() & new.keys()
-    resolved = sorted(key for key in old.keys() - new.keys() if observable(old[key], comparable))
-    added = sorted(key for key in new.keys() - old.keys() if observable(new[key], comparable))
-    bytecode_tools = comparable & {"archunit", "jqassistant"} if same_scope else set()
-    if any("bytecode_edges" not in report.get("graph", {}) for report in (baseline, current)):
-        bytecode_tools = set()
-    def edges(report):
-        return {(row["origin"], row["target"]) for row in report.get("graph", {}).get("bytecode_edges", [])
-                if set(row["sources"]) & bytecode_tools}
-    before, after = edges(baseline), edges(current)
-    edge_delta = {"status": "comparable" if bytecode_tools else "unverified",
-                  "engines": sorted(bytecode_tools),
-                  "added": [list(edge) for edge in sorted(after - before)],
-                  "removed": [list(edge) for edge in sorted(before - after)],
-                  "remaining_count": len(before & after)}
-    return {"new": added, "resolved": resolved, "remaining": sorted(common),
-            "unverified": sorted((old.keys() | new.keys()) - common - set(resolved) - set(added)),
-            "comparable_engines": sorted(comparable) if same_scope else [],
-            "dependency_edges": edge_delta}
+def adapter_fingerprint(engine, adapter):
+    paths = [HERE / name for name in ("jvm_deslop.py", "project.py", "tooling.py", "findings.py")]
+    paths.append(Path(adapter.__file__))
+    if engine in ("archunit", "konsist"):
+        paths.append(adapter.PROBE)
+    elif engine == "jqassistant":
+        paths.append(adapter.RULES)
+    elif engine == "detekt":
+        paths.append(source_tools.ASSETS / "detekt.yml")
+    return fingerprint([(p.name, hash_file(p)) for p in paths])
+
+
+def cached_result(path, key, engine):
+    try:
+        record = read_json(path)
+    except (ValueError, OSError) as error:
+        raise RuntimeError("Cannot read analyzer cache. Retry with --fresh.") from error
+    result = record.get("result") if isinstance(record, dict) else None
+    if (not isinstance(result, dict) or not isinstance(result.get("findings"), list)
+            or result.get("incomplete") or record.get("key") != key
+            or record.get("checksum") != fingerprint(result)):
+        raise RuntimeError("Invalid or incomplete analyzer cache. Retry with --fresh.")
+    required = {
+        "archunit": {"locations": dict, "edges": list, "field_accesses": list},
+        "jqassistant": {"scanned_types": int, "edges": list, "member_edges": list, "member_edges_truncated": bool},
+        "konsist": {"packages": dict, "imports": list, "declarations": list},
+        "detekt": {"coverage": list}, "pmd": {"coverage": list},
+    }
+    if any(not isinstance(result.get(k), kind) for k, kind in required[engine].items()):
+        raise RuntimeError("Analyzer cache lacks expected evidence. Retry with --fresh.")
+    return result
 
 
 def analyze(args, root, cache, baseline):
@@ -212,7 +167,9 @@ def analyze(args, root, cache, baseline):
                         any(path == value or path.startswith(value + "/") or value == "." for value in scopes))
     scope_limited = bool(args.scope or args.git_diff is not None)
     denies = [tuple(rule.split("=")) for rule in sorted(set(args.deny))]
-    roots = [] if args.no_bytecode else class_roots(root, modules, args.classes)
+    selected_tools = set(args.engine or ENGINES)
+    wants_classes = bool(selected_tools - SOURCE_ENGINES) and not args.no_bytecode
+    roots = class_roots(root, modules, args.classes) if not args.no_bytecode and (wants_classes or args.classes) else []
     java = jdk_java(args.java_home)
     runtime, java_issue = None, "No Java executable. Set JAVA_HOME or --java-home to a JDK 17+."
     if java:
@@ -225,47 +182,60 @@ def analyze(args, root, cache, baseline):
     inventory["compiled_roots"] = [path.relative_to(root).as_posix() for path in roots]
     report = {"schema": 1, "mode": "VERIFY" if baseline is not None else "AUDIT",
               "project": inventory, "scope": {"focused": scope_limited, "paths": scopes,
+                        "project_id": fingerprint(root.as_posix()), "slice_root": args.slice_root,
+                        "source_roots": sorted({contained(root, path).relative_to(root).as_posix()
+                                                for path in args.source_root}),
                         "analysis_context": "whole-project", "excluded_paths": inventory["excluded_paths"]},
               "tools": [], "limitations": ["Source sets, framework and JDK targets are inferred from local files.",
                                            "Bytecode analysis uses existing class outputs. Verify their freshness with the native build.",
                                            "Kotlin import declarations are syntax evidence. They can be unused.",
                                            "Runtime wiring and application behavior require project-specific checks."]}
-    stale_bytecode = roots and sources and max(path.stat().st_mtime_ns for path in sources) > max(
-        (path.stat().st_mtime_ns for origin in roots for path in paths_under(origin, set()) if path.suffix == ".class"),
-        default=0,
-    )
-    if stale_bytecode:
-        report["limitations"].append("Some source files are newer than the newest compiled class. Bytecode may be stale.")
-    selected_tools = set(args.engine or ENGINES)
     with tempfile.TemporaryDirectory(prefix="analysis-", dir=cache) as directory:
         work = Path(directory)
         input_dir = work / "source"
-        stage_sources(root, sources, input_dir)
-        compiled, byte_hashes, generated = stage_bytecode(roots, work / "bytecode", root,
-                                                         "Android" in inventory["framework_hints"])
+        source_tools_selected = selected_tools & SOURCE_ENGINES
+        staged = []
+        if not java_issue and source_tools_selected:
+            staged = sources if "pmd" in selected_tools else [p for p in sources if p.suffix == ".kt"]
+            if staged:
+                stage_sources(root, staged, input_dir)
+        compiled, byte_hashes, generated = [], [], 0
+        scan_classes = bool(roots and wants_classes and not java_issue)
+        if scan_classes:
+            compiled, byte_hashes, generated = stage_bytecode(roots, work / "bytecode", root,
+                                                             "Android" in inventory["framework_hints"])
+        stale_bytecode = bool(byte_hashes and sources and max(p.stat().st_mtime_ns for p in sources) >
+                              max((root / name).stat().st_mtime_ns for name, _ in byte_hashes))
+        if stale_bytecode:
+            report["limitations"].append("Some sources are newer than the newest compiled class. Bytecode may be stale.")
+        inventory["bytecode_inspected"] = scan_classes
         inventory["compiled_classes"] = len(byte_hashes)
         inventory["generated_bytecode_names_excluded"] = generated
         inputs = {"source": input_dir, "class_roots": compiled}
-        source_hashes = [(path.relative_to(root).as_posix(), hash_file(input_dir / path.relative_to(root)))
-                         for path in sources]
+        staged_set = set(staged)
+        # Preserve a source fingerprint for provenance even for bytecode-only reports.
+        source_hashes = [(p.relative_to(root).as_posix(),
+                          hash_file(input_dir / p.relative_to(root) if p in staged_set else p)) for p in sources]
         build_hashes = [(path.relative_to(root).as_posix(), hash_file(path)) for path in build_paths]
         report["fingerprint"] = fingerprint([source_hashes, byte_hashes, build_hashes])
-        logic = [(path.relative_to(HERE.parent).as_posix(), hash_file(path)) for top in (HERE, HERE.parent / "assets")
-                 for path in paths_under(top)]
+        inventory["source_fingerprint"] = fingerprint(source_hashes)
+        runtime_id = runtime_identity(java, runtime) if not java_issue else None
         results = {}
         for engine in ENGINES:
             adapter = backend(engine)
             engine_version = version(engine, adapter)
             row = {"engine": engine, "version": engine_version, "status": "skipped"}
             report["tools"].append(row)
-            reason = "Excluded by --engine." if engine not in selected_tools else required_input(engine, languages, byte_hashes)
+            class_input = roots if java_issue and wants_classes else byte_hashes
+            reason = ("Excluded by --engine." if engine not in selected_tools
+                      else required_input(engine, languages, class_input))
             if reason or java_issue:
                 row["reason"] = reason or java_issue
                 if not reason:
                     row["status"] = "unavailable"
                 continue
             params = {"engine": engine, "version": engine_version, "java": runtime,
-                      "adapter_fingerprint": fingerprint(logic),
+                      "runtime_id": runtime_id, "adapter_fingerprint": adapter_fingerprint(engine, adapter),
                       "config": hash_file(configs[engine]) if configs.get(engine) else None}
             if configs.get(engine):
                 row["project_config"] = configs[engine].relative_to(root).as_posix()
@@ -280,19 +250,24 @@ def analyze(args, root, cache, baseline):
                 data = [entry for entry in source_hashes if entry[0].endswith(".kt")]
             else:
                 data = source_hashes if engine == "pmd" else byte_hashes
-            result_path = cache / "results" / engine / f"{fingerprint([params, data, build_hashes])}.json"
+            result_key = fingerprint([params, data, build_hashes, report["scope"]["project_id"],
+                                      inventory["excluded_paths"], report["scope"]["source_roots"]])
+            result_path = cache / "results" / engine / f"{result_key}.json"
+            # A project ruleset can reference additional files outside the top-level config.
+            cacheable = not configs.get(engine)
             tool_work = work / engine
             tool_work.mkdir()
             try:
-                if result_path.is_file() and not args.fresh:
-                    captured = read_json(result_path)
+                if cacheable and not args.fresh and result_path.is_file():
+                    captured = cached_result(result_path, result_key, engine)
                     row["analysis_cache_hit"] = True
                 else:
                     captured, dependency_hit = launch(engine, adapter, java, args, cache, inputs,
                                                       tool_work, languages, configs)
                     row.update(analysis_cache_hit=False, dependency_cache_hit=dependency_hit)
-                    if not captured.get("incomplete"):
-                        write_json(result_path, captured)
+                    if cacheable and not captured.get("incomplete"):
+                        write_json(result_path, {"key": result_key, "checksum": fingerprint(captured),
+                                                 "result": captured})
                 results[engine] = captured
                 row["status"] = "partial" if captured.get("incomplete") else "completed"
                 row["coverage"] = captured.get("coverage", [])
@@ -330,6 +305,13 @@ def parser():
     common.add_argument("--engine", choices=ENGINES, action="append")
     main = argparse.ArgumentParser(description=__doc__)
     commands = main.add_subparsers(dest="command", required=True)
+    add_query(commands)
+    inventory = commands.add_parser("inventory", help="Inspect one production source subtree without Java")
+    inventory.add_argument("project", type=Path)
+    inventory.add_argument("--under", required=True, help="Project-relative file or directory")
+    inventory.add_argument("--source-root", action="append", default=[])
+    inventory.add_argument("--exclude", action="append", default=[])
+    inventory.add_argument("--limit", type=int, default=25)
     for name in ("doctor", "bootstrap", "analyze", "verify"):
         cmd = commands.add_parser(name, parents=[common])
         cmd.add_argument("--source-root", action="append", default=[])
@@ -370,7 +352,7 @@ def doctor(args, root, cache):
     if args.command == "doctor":
         return result, 0 if runtime and int(runtime.split(".", 1)[0].split("-", 1)[0]) >= 17 else 2
     tools = []
-    for name in args.engine or ENGINES:
+    for name in dict.fromkeys(args.engine or ENGINES):
         reason = None if args.engine else required_input(name, languages, roots)
         if reason:
             tools.append({"engine": name, "status": "skipped", "reason": reason})
@@ -395,7 +377,15 @@ def doctor(args, root, cache):
 def main():
     args = parser().parse_args()
     try:
+        if args.command == "query":
+            print(json.dumps(query(read_json(args.report), args), ensure_ascii=True, sort_keys=True))
+            return 0
         root = args.project.resolve(strict=True)
+        if args.command == "inventory":
+            if not root.is_dir():
+                raise ValueError("Specify a project directory.")
+            print(json.dumps(inventory_view(root, args), ensure_ascii=True, sort_keys=True))
+            return 0
         if not root.is_dir() or args.timeout <= 0:
             raise ValueError("Specify a project directory and a positive timeout.")
         cache = outside(root, args.cache)
@@ -439,4 +429,3 @@ def main():
 
 if __name__ == "__main__":
     sys.exit(main())
-
